@@ -1,0 +1,9 @@
+# Documentation-checked and CLI-parsed on codex-cli 0.177.3, 12 December 2026.
+# Replace both /absolute paths. Keep credentials in the local .env/keyring.
+[mcp_servers.google-workspace-learning]
+command = "/absolute/path/to/node"
+args = ["/absolute/path/to/mcp-server-learning/dist/index.js"]
+tool_timeout_sec = 60
+
+[mcp_servers.google-workspace-learning.env]
+ENV_FILE = "/absolute/path/to/mcp-server-learning/.env"

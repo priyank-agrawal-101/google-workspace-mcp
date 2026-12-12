@@ -1,0 +1,10 @@
+{
+  "servers": {
+    "google-workspace-learning": {
+      "type": "stdio",
+      "command": "/absolute/path/to/node",
+      "args": ["/absolute/path/to/mcp-server-learning/dist/index.js"],
+      "env": { "ENV_FILE": "/absolute/path/to/mcp-server-learning/.env" }
+    }
+  }
+}
