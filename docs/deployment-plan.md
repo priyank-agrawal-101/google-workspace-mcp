@@ -9,6 +9,8 @@ Related documents: [problem statement](problemStatement.md), [architecture](arch
 
 ## 1. Recommended first deployment
 
+**Updated first-deployment choice:** use the implemented `MCP_AUTH_MODE=bearer` for our single trusted backend. Configure strong, separate `MCP_BEARER_TOKEN` and `MCP_ADMIN_TOKEN` values, with `MCP_BEARER_SCOPES=mcp:read` initially. Auth0/issuer/client-ID configuration is not required in this mode. Google OAuth, encrypted credentials, durable write state and confirmations remain unchanged. This is a limited service-to-service mode; the managed OAuth design below remains the alternative for broader MCP authorization compatibility.
+
 Deploy one service with one replica, one Google account and one persistent Railway volume. Keep the local `stdio` workflow. Add standard MCP Streamable HTTP at `/mcp`, with authentication and authorization for the other project's backend. Reuse the existing schemas, `Application`, Google adapters, write coordinator and SQLite operation records.
 
 Use a managed OAuth 2.0 authorization server that supports API access tokens and machine-to-machine clients; Auth0 or an existing compatible provider is a practical option. The other project's backend obtains a token for this MCP resource and sends it in the Authorization header. Validate current MCP authorization requirements and the chosen provider's discovery/resource support before implementation. Do not build an authorization server ourselves.
@@ -118,6 +120,8 @@ Implemented files: `src/http/server.ts`, `src/http/authorization.ts`, `src/auth/
 ## 5. Railway configuration
 
 The following settings are implemented and validated. Use `examples/railway.env.example` as the runtime template and the README for operator commands. Do not commit real values.
+
+For bearer mode, replace the managed-issuer/client-ID entries below with `MCP_AUTH_MODE=bearer`, `MCP_BEARER_TOKEN`, optional separate `MCP_ADMIN_TOKEN`, and `MCP_BEARER_SCOPES`. The admin token is required when provisioning is enabled and must differ from the backend token. The issuer-based entries apply only to `MCP_AUTH_MODE=oauth`. Both modes require the public `/mcp` URL and encrypted-store configuration.
 
 | Setting | Railway value / purpose |
 |---|---|

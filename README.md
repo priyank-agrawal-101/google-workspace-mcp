@@ -153,14 +153,14 @@ Local and HTTP implementation checks are complete. Railway/managed-issuer setup,
 
 ## Railway setup
 
-The Railway code is implemented. External setup needs your service domain, a managed OAuth issuer, approved client IDs, an encryption key and a volume. See [deployment-plan.md](docs/deployment-plan.md) and [the Railway variable template](examples/railway.env.example).
+For our first single-backend deployment, use `MCP_AUTH_MODE=bearer`. Auth0 is not required in this mode. External setup needs the service domain, independent backend/operator tokens, a credential-encryption key and a volume. The managed-issuer OAuth mode remains available for broader client compatibility. See [deployment-plan.md](docs/deployment-plan.md) and [the Railway variable template](examples/railway.env.example).
 
 1. Build/test the Docker image or use the included GitHub CI workflow. Docker Desktop/Engine is required locally; the VS Code Docker extension alone is not an engine. Connect the deployment branch to Railway and generate its public domain.
-2. Register `https://YOUR_DOMAIN/mcp` as the API resource/audience with a managed issuer such as Auth0. Create a backend machine-to-machine client and a separate operator client.
-3. Give the backend `mcp:read` plus only needed `mcp:write:docs`/`mcp:write:gmail` scopes. Give the operator only `mcp:admin:credentials`. Set client allowlists, issuer and JWKS URL from your provider.
+2. Set `MCP_AUTH_MODE=bearer`, a random 32-byte base64url `MCP_BEARER_TOKEN`, and a different `MCP_ADMIN_TOKEN` for credential provisioning. Keep the tokens in private runtime variables. No issuer or OAuth client-ID settings are required in bearer mode.
+3. Keep `MCP_BEARER_SCOPES=mcp:read` initially. Add `mcp:write:docs` or `mcp:write:gmail` only when the trusted backend needs that capability. The separate admin token has only credential-provisioning permission and cannot call MCP tools.
 4. Mount a persistent volume at `/data`, use one replica and set the runtime variables. Keep `DRY_RUN=true` and draft/send/append gates false. Generate a random 32-byte base64 encryption key using a trusted secret tool; store it in Railway variables, not Git or chat.
 5. Use `RAILWAY_RUN_UID=0` for the container entrypoint to initialize the root-owned volume; it then drops to the `node` user before starting the application. `/readyz` is the healthcheck, and the server uses Railway's injected `PORT`.
-6. Run `npm run verify:remote` locally with `MCP_REMOTE_URL` and a short-lived backend `MCP_ACCESS_TOKEN` in a private environment file. It checks unauthorized denial, five-tool discovery and an offline preview without sending email.
+6. Run `npm run verify:remote` locally with `MCP_REMOTE_URL` and `MCP_BEARER_TOKEN` in a private environment file. It checks unauthorized denial, five-tool discovery and an offline preview without sending email. OAuth mode alternatively accepts a short-lived `MCP_ACCESS_TOKEN`.
 7. Temporarily enable `CREDENTIAL_PROVISIONING_ENABLED=true` on Railway with all write gates off. Run the provisioning command below, disable provisioning, then reconnect.
 8. Set `VERIFY_GOOGLE_AUTH=true` for an optional protected account-status check. Enable live capabilities only for separately approved exact targets/content.
 
@@ -174,9 +174,7 @@ Create an ignored local `.env.provision` containing:
 MCP_REMOTE_URL=https://YOUR_DOMAIN/mcp
 CREDENTIAL_ENCRYPTION_KEY=YOUR_RAILWAY_ENCRYPTION_KEY
 MCP_PROVISION_CONFIRMED=true
-MCP_OPERATOR_TOKEN_URL=https://YOUR_ISSUER/oauth/token
-MCP_OPERATOR_CLIENT_ID=YOUR_OPERATOR_CLIENT_ID
-MCP_OPERATOR_CLIENT_SECRET=YOUR_OPERATOR_CLIENT_SECRET
+MCP_ADMIN_TOKEN=YOUR_SEPARATE_RAILWAY_ADMIN_TOKEN
 ```
 
 Run locally:
@@ -185,9 +183,11 @@ Run locally:
 ENV_FILE=.env.provision npm run credentials:provision
 ```
 
-The command reads the OS keyring, encrypts locally and uploads only an encrypted envelope over HTTPS with an admin token. It does not print tokens or save a plaintext export. Alternatively supply a short-lived `MCP_OPERATOR_ACCESS_TOKEN` instead of operator client credentials. Keep `GOOGLE_KEYRING_ACCOUNT` consistent if you changed the default account label.
+The command reads the OS keyring, encrypts locally and uploads only an encrypted envelope over HTTPS with the separate admin token. It does not print tokens or save a plaintext export. OAuth mode can instead use `MCP_OPERATOR_ACCESS_TOKEN` or operator client credentials. Keep `GOOGLE_KEYRING_ACCOUNT` consistent if you changed the default account label.
 
-HTTP accepts signed RS256/ES256 JWTs with the configured issuer, resource audience, expiry and approved `client_id`, `azp`, or machine-to-machine `sub`. Permissions come from `scope` or provider `permissions`. Missing tokens receive a protected-resource metadata challenge. Read scope permits previews; live actions still require write scope, feature gates, target restrictions and confirmation.
+Bearer mode compares exact strong tokens using fixed-length constant-time hashes and rejects missing/incorrect tokens. It is a limited trusted-backend integration, not a full OAuth authorization flow for arbitrary MCP clients. Tokens do not expire automatically; rotate them deliberately and keep them out of frontend code. OAuth remains the default mode unless bearer is explicitly selected.
+
+With `MCP_AUTH_MODE=oauth`, HTTP accepts signed RS256/ES256 JWTs with the configured issuer, resource audience, expiry and approved `client_id`, `azp`, or machine-to-machine `sub`. Permissions come from `scope` or provider `permissions`, and missing tokens receive a protected-resource metadata challenge. Read scope permits previews in both modes; live actions still require write scope, feature gates, target restrictions and confirmation.
 
 `MCP_RESPONSE_MODE=auto` preserves streaming when needed; `sse` forces modern results to stream. Older 2025-era stateless clients are supported too. Health/metadata routes never call Google. Provisioning is outside MCP tool discovery and disabled by default.
 

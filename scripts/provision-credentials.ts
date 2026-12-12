@@ -15,7 +15,7 @@ try {
   const local = loadConfig({ ...process.env, MCP_TRANSPORT: 'stdio', CREDENTIAL_STORE: 'keyring' });
   const record = await new KeyringCredentialStore(local.keyringAccount).load();
   if (!record?.tokens.refresh_token) throw new Error();
-  let token = process.env.MCP_OPERATOR_ACCESS_TOKEN;
+  let token = process.env.MCP_ADMIN_TOKEN || process.env.MCP_OPERATOR_ACCESS_TOKEN;
   if (!token) {
     const tokenUrl = new URL(process.env.MCP_OPERATOR_TOKEN_URL ?? '');
     if (tokenUrl.protocol !== 'https:' || tokenUrl.username || tokenUrl.password || tokenUrl.search || tokenUrl.hash) throw new Error();

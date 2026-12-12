@@ -19,6 +19,8 @@ The local implementation is complete; Release 1 external acceptance is still pen
 - Official client configuration documentation and non-persistent Codex CLI config parsing.
 - Railway preparation: authenticated HTTP serving, managed-issuer JWT validation, per-tool scopes, host/origin/body limits, encrypted credential persistence, isolated provisioning and production HTTP lifecycle tests are implemented. The expanded offline suite has 104 passing tests across ten files; type checking, linting and build passed.
 - Dockerfile, root-owned volume initialization with privilege drop, Railway config and a Linux-container GitHub CI workflow are present. The Node image tag and Railway configuration fields were checked against official sources.
+- The SQLite native-build dependency fix passed GitHub CI, including Docker image build, non-root startup, volume persistence and restart checks.
+- Explicit single-backend bearer mode is implemented with strong separate backend/operator tokens, constant-time verification, configurable tool scopes and operator isolation. The expanded suite has 107 passing tests; OAuth mode remains supported.
 
 ## Pending external acceptance
 

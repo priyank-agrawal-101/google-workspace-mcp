@@ -5,7 +5,7 @@ loadEnvironment();
 const client = new Client({ name: 'railway-verification', version: '1.0.0' });
 try {
   const url = new URL(process.env.MCP_REMOTE_URL ?? '');
-  const token = process.env.MCP_ACCESS_TOKEN;
+  const token = process.env.MCP_BEARER_TOKEN || process.env.MCP_ACCESS_TOKEN;
   if (url.protocol !== 'https:' || url.pathname !== '/mcp' || url.username || url.password || url.search || url.hash || !token || /[\r\n]/.test(token)) throw new Error();
   const denied = await fetch(url, { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(15000),
     headers: { 'Content-Type': 'application/json' }, body: '{}' });

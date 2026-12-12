@@ -33,6 +33,10 @@ export interface Config {
 }
 
 export interface HttpConfig {
+  authMode: 'oauth' | 'bearer';
+  bearerToken?: string;
+  adminToken?: string;
+  bearerScopes: string[];
   host: string;
   port: number;
   publicUrl: string;
@@ -113,11 +117,24 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     };
     const publicUrl = urlValue('MCP_PUBLIC_URL');
     if (new URL(publicUrl).pathname !== '/mcp') invalid('MCP_PUBLIC_URL (must end in /mcp)');
-    const issuer = urlValue('MCP_AUTH_ISSUER');
+    const authMode = env.MCP_AUTH_MODE || 'oauth';
+    if (authMode !== 'oauth' && authMode !== 'bearer') invalid('MCP_AUTH_MODE');
+    const strongToken = (key: string, required: boolean) => {
+      const value = env[key];
+      if (!value && !required) return undefined;
+      if (!value || !/^[A-Za-z0-9_-]{43}$/.test(value) || Buffer.from(value, 'base64url').length !== 32 || Buffer.from(value, 'base64url').toString('base64url') !== value) return invalid(key+' (32 random bytes in canonical base64url)');
+      return value;
+    };
+    const bearerToken = authMode === 'bearer' ? strongToken('MCP_BEARER_TOKEN', true) : undefined;
+    const adminToken = authMode === 'bearer' ? strongToken('MCP_ADMIN_TOKEN', false) : undefined;
+    if (adminToken && adminToken === bearerToken) invalid('MCP_ADMIN_TOKEN (must differ from MCP_BEARER_TOKEN)');
+    const bearerScopes = (env.MCP_BEARER_SCOPES || 'mcp:read').split(/[,\s]+/).filter(Boolean);
+    if (bearerScopes.some(x => !['mcp:read','mcp:write:docs','mcp:write:gmail'].includes(x))) invalid('MCP_BEARER_SCOPES');
+    const issuer = authMode === 'oauth' ? urlValue('MCP_AUTH_ISSUER') : '';
     const audience = env.MCP_AUTH_AUDIENCE || publicUrl;
     if (audience !== publicUrl) invalid('MCP_AUTH_AUDIENCE (must match MCP_PUBLIC_URL)');
-    const clientIds = list('MCP_AUTH_ALLOWED_CLIENT_IDS');
-    const adminClientIds = list('MCP_ADMIN_CLIENT_IDS');
+    const clientIds = authMode === 'bearer' ? ['trusted-backend'] : list('MCP_AUTH_ALLOWED_CLIENT_IDS');
+    const adminClientIds = authMode === 'bearer' ? (adminToken ? ['credential-operator'] : []) : list('MCP_ADMIN_CLIENT_IDS');
     if (!clientIds.length) invalid('MCP_AUTH_ALLOWED_CLIENT_IDS');
     if ([...clientIds, ...adminClientIds].some(x => x.length > 200 || !/^[A-Za-z0-9._:@-]+$/.test(x))) invalid('MCP client IDs');
     const provisioningEnabled = bool('CREDENTIAL_PROVISIONING_ENABLED', false);
@@ -131,8 +148,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     });
     const responseMode = env.MCP_RESPONSE_MODE || 'auto';
     if (!['auto', 'sse', 'json'].includes(responseMode)) invalid('MCP_RESPONSE_MODE');
-    http = { host: env.MCP_HOST || '127.0.0.1', port, publicUrl, issuer, audience,
-      jwksUrl: urlValue('MCP_AUTH_JWKS_URL', new URL('.well-known/jwks.json', issuer.endsWith('/') ? issuer : issuer + '/').toString()),
+    http = { authMode: authMode as HttpConfig['authMode'], bearerToken, adminToken, bearerScopes,
+      host: env.MCP_HOST || '127.0.0.1', port, publicUrl, issuer, audience,
+      jwksUrl: authMode === 'oauth' ? urlValue('MCP_AUTH_JWKS_URL', new URL('.well-known/jwks.json', issuer.endsWith('/') ? issuer : issuer + '/').toString()) : '',
       clientIds, adminClientIds, allowedOrigins, provisioningEnabled,
       maxBodyBytes: number('MCP_MAX_BODY_BYTES', 1048576), maxRequestsPerMinute: number('MCP_MAX_REQUESTS_PER_MINUTE', 120),
       shutdownMs: number('MCP_SHUTDOWN_TIMEOUT_MS', 30000), responseMode: responseMode as HttpConfig['responseMode'] };

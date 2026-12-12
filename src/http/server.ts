@@ -11,7 +11,7 @@ import { EncryptedCredentialStore } from '../auth/encrypted-credential-store.js'
 import { GoogleAuth } from '../auth/oauth.js';
 import { Operations } from '../persistence/operations.js';
 import { createLogger } from '../logger.js';
-import { HttpError, JwtVerifier, WindowLimiter, scopes, requiredScope, type AccessVerifier } from './authorization.js';
+import { HttpError, JwtVerifier, BearerVerifier, WindowLimiter, scopes, requiredScope, type AccessVerifier } from './authorization.js';
 
 export interface HttpDependencies extends Dependencies {
   verifier?: AccessVerifier;
@@ -24,7 +24,7 @@ export async function startHttpServer(config: Config, deps: HttpDependencies = {
   const log = deps.log ?? createLogger(config.logLevel);
   const store = deps.store ?? new EncryptedCredentialStore(config.credentialPath, config.encryptionKey!);
   const app = deps.app ?? new Application(config, { ...deps, auth: deps.auth ?? new GoogleAuth(config, store) });
-  const verifier = deps.verifier ?? new JwtVerifier(settings);
+  const verifier = deps.verifier ?? (settings.authMode === 'bearer' ? new BearerVerifier(settings) : new JwtVerifier(settings));
   const clientLimit = new WindowLimiter(settings.maxRequestsPerMinute);
   const publicLimit = new WindowLimiter(settings.maxRequestsPerMinute * 2);
   let closing = false, replacing = false, activeTools = 0;
@@ -80,6 +80,7 @@ export async function startHttpServer(config: Config, deps: HttpDependencies = {
     }
     publicLimit.take(req.socket.remoteAddress ?? 'unknown');
     if (req.method === 'GET' && path === metadataPath) {
+      if (settings.authMode === 'bearer') { json(res, 404, { status: 'not_found' }); return; }
       json(res, 200, { resource: settings.publicUrl, authorization_servers: [settings.issuer],
         scopes_supported: scopes, bearer_methods_supported: ['header'], resource_name: 'Google Workspace MCP' }); return;
     }
@@ -117,7 +118,8 @@ export async function startHttpServer(config: Config, deps: HttpDependencies = {
       if (res.headersSent) { res.end(); return; }
       const typed = error instanceof HttpError ? error : error?.name === 'RequestBodyTooLargeError'
         ? new HttpError(413, 'PAYLOAD_TOO_LARGE', 'Request body is too large.') : new HttpError(500, 'INTERNAL_ERROR', 'HTTP request failed.');
-      if (typed.status === 401) res.setHeader('WWW-Authenticate', `Bearer resource_metadata="${metadataUrl}"`);
+      if (typed.status === 401) res.setHeader('WWW-Authenticate', settings.authMode === 'bearer'
+        ? 'Bearer realm="google-workspace-mcp"' : `Bearer resource_metadata="${metadataUrl}"`);
       if (typed.status === 429) res.setHeader('Retry-After', '60');
       json(res, typed.status, { status: 'error', code: typed.code, message: typed.message });
     });

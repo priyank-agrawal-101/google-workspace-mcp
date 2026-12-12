@@ -2,6 +2,7 @@ import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from 'jose';
 import type { AuthInfo } from '@modelcontextprotocol/server';
 import type { HttpConfig } from '../config.js';
 import type { ToolName } from '../app.js';
+import { createHash, timingSafeEqual } from 'node:crypto';
 
 export const scopes = ['mcp:read', 'mcp:write:docs', 'mcp:write:gmail', 'mcp:admin:credentials'];
 export class HttpError extends Error {
@@ -9,6 +10,27 @@ export class HttpError extends Error {
 }
 export interface Principal { clientId: string; scopes: string[]; authInfo: AuthInfo }
 export interface AccessVerifier { verify(header: string | undefined): Promise<Principal> }
+
+export class BearerVerifier implements AccessVerifier {
+  private readonly backendHash: Buffer;
+  private readonly adminHash: Buffer;
+  constructor(private readonly config: HttpConfig) {
+    this.backendHash = this.hash(config.bearerToken ?? '');
+    this.adminHash = this.hash(config.adminToken ?? '');
+  }
+  private hash(value: string) { return createHash('sha256').update(value).digest(); }
+  async verify(header: string | undefined): Promise<Principal> {
+    if (/[\r\n]/.test(header ?? '')) throw new HttpError(401, 'UNAUTHORIZED', 'A valid server access token is required.');
+    const match = /^Bearer ([A-Za-z0-9_-]{43})$/i.exec(header ?? '');
+    if (!match?.[1]) throw new HttpError(401, 'UNAUTHORIZED', 'A valid server access token is required.');
+    const token = match[1], hash = this.hash(token);
+    const backend = timingSafeEqual(hash, this.backendHash), operator = timingSafeEqual(hash, this.adminHash);
+    if (!backend && !(this.config.adminToken && operator)) throw new HttpError(401, 'UNAUTHORIZED', 'The server access token is invalid.');
+    const clientId = backend ? 'trusted-backend' : 'credential-operator';
+    const granted = backend ? this.config.bearerScopes : ['mcp:admin:credentials'];
+    return { clientId, scopes: granted, authInfo: { token, clientId, scopes: granted, resource: new URL(this.config.publicUrl) } };
+  }
+}
 
 export class JwtVerifier implements AccessVerifier {
   private readonly keys: JWTVerifyGetKey;
