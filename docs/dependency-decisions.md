@@ -15,7 +15,9 @@ Versions are exact in `package.json` and `package-lock.json`. The registry and o
 | Development | TypeScript 6.0.3, Vitest 5.1.2, ESLint 10.17.0, tsx 4.23.15 | Pinning and real checks. `node --import tsx` avoids tsx CLI's unnecessary IPC socket. |
 | HTTP mocks | Nock 15.0.7 | Intercepts generated Google requests; normal tests have no real Google account/API access. |
 
-Offline preview code does not load keyring entries or open SQLite. No encrypted/plaintext credential fallback was added because the verified OS store works.
+The initial local implementation used the verified OS keyring with no plaintext fallback. Offline previews still do not load credential entries or open SQLite; the cloud backend added below is selected only through explicit configuration.
+
+Railway extension: `@modelcontextprotocol/node` **2.1.2** is the separately versioned official Node HTTP bridge; `jose` **6.3.1** validates managed-issuer JWTs. HTTP serving still uses core/server/client **2.5.0**. The cloud credential backend now uses authenticated AES-256-GCM; the local keyring default and absence of any plaintext fallback remain intact. The Docker image tag `node:22.23.3-bookworm-slim` was verified in Docker Hub. Linux image execution remains pending a Docker engine or the included CI workflow.
 
 References inspected:
 

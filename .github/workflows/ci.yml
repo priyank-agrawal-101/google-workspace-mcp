@@ -1,0 +1,56 @@
+name: Verify server and Railway container
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.23.3
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+      - name: Build Railway runtime
+        run: docker build -t google-workspace-mcp:ci .
+      - name: Check runtime, volume and restart (no Google account)
+        shell: bash
+        run: |
+          set -euo pipefail
+          task_test_key=$(openssl rand -base64 32)
+          task_volume=$(mktemp -d)
+          trap 'docker rm -f mcp-ci >/dev/null 2>&1 || true' EXIT
+          docker run -d --name mcp-ci -p 127.0.0.1:3000:3000 \
+            -v "${task_volume}:/data" \
+            -e MCP_PUBLIC_URL=https://railway.test/mcp \
+            -e MCP_AUTH_ISSUER=https://issuer.invalid/ \
+            -e MCP_AUTH_ALLOWED_CLIENT_IDS=test-backend \
+            -e CREDENTIAL_ENCRYPTION_KEY="${task_test_key}" \
+            google-workspace-mcp:ci
+          check_ready() {
+            for attempt in $(seq 1 30); do
+              if curl -fsS -H 'Host: railway.test' http://127.0.0.1:3000/readyz >/dev/null; then return 0; fi
+              sleep 1
+            done
+            docker logs mcp-ci
+            return 1
+          }
+          check_ready
+          docker exec mcp-ci sh -c 'grep -Eq "^Uid:[[:space:]]+1000" /proc/1/status'
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: railway.test' -X POST http://127.0.0.1:3000/mcp)" = 401
+          docker exec mcp-ci sh -c 'test -f /data/operations.sqlite && echo persistent-marker > /data/ci-marker'
+          docker restart mcp-ci
+          check_ready
+          docker exec mcp-ci sh -c 'test -f /data/operations.sqlite && test -f /data/ci-marker'

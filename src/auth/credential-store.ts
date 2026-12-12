@@ -9,7 +9,7 @@ export interface CredentialStore {
   remove(): Promise<void>;
 }
 
-const recordSchema = z.object({ namespace: z.string().uuid(), tokens: z.object({
+export const recordSchema = z.object({ namespace: z.string().uuid(), tokens: z.object({
   access_token: z.string().nullable().optional(), refresh_token: z.string().nullable().optional(),
   expiry_date: z.number().nullable().optional(), scope: z.string().optional(),
   token_type: z.string().nullable().optional(), id_token: z.string().nullable().optional(),

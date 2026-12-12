@@ -7,7 +7,7 @@ import { infoSchema, appendSchema } from './schemas/docs.js';
 export function mcpResult(value: Record<string, unknown>): CallToolResult {
   return { content: [{ type: 'text', text: JSON.stringify(value) }], structuredContent: value, ...(value.status === 'error' ? { isError: true } : {}) };
 }
-export function createServer(app: Application): McpServer {
+export function createServer(app: Pick<Application, 'call'>): McpServer {
   const server = new McpServer({ name: 'google-workspace-mcp', version: '0.1.0' }, { capabilities: { tools: {} } });
   server.registerTool('google_auth_status', { description: 'Check connection, granted/missing Google scopes, and local safety settings. Never returns credentials. Example input: {}.',
     inputSchema: z.object({}).strict(), annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true } },

@@ -18,17 +18,21 @@
     "demo": "node --import tsx scripts/demo.ts",
     "auth": "node --import tsx scripts/auth.ts",
     "disconnect": "node --import tsx scripts/disconnect.ts",
-    "check:keyring": "node --import tsx scripts/check-keyring.ts"
+    "check:keyring": "node --import tsx scripts/check-keyring.ts",
+    "credentials:provision": "node --import tsx scripts/provision-credentials.ts",
+    "verify:remote": "node --import tsx scripts/verify-remote.ts"
   },
   "dependencies": {
     "@modelcontextprotocol/client": "2.5.0",
     "@modelcontextprotocol/core": "2.5.0",
+    "@modelcontextprotocol/node": "2.1.2",
     "@modelcontextprotocol/server": "2.5.0",
     "@napi-rs/keyring": "2.1.2",
     "better-sqlite3": "13.2.0",
     "dotenv": "18.0.10",
     "google-auth-library": "11.4.0",
     "googleapis": "191.0.0",
+    "jose": "6.3.1",
     "nodemailer": "10.6.6",
     "zod": "4.6.7"
   },

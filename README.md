@@ -10,7 +10,7 @@ A local TypeScript MCP server for learning and using Google Workspace actions fr
 | `google_docs_get_document_info` | Document title, URL, revision and tab metadata; no body. |
 | `google_docs_append_text` | Preview or explicitly approved append to an existing document. |
 
-The model's host connects to this server. The server does not call a model or need model-provider API keys. Release 1 uses standard MCP `stdio`; HTTP, REST, attachments and formatting are deferred.
+The model's host connects to this server. The server does not call a model or need model-provider API keys. It supports local MCP `stdio` and authenticated Streamable HTTP for Railway. REST, attachments and formatting remain deferred.
 
 ## Quick offline start
 
@@ -72,6 +72,8 @@ Tokens are stored in the OS credential store (`google-workspace-mcp`, configurab
 Disconnect with `npm run disconnect`. It attempts Google revocation and removes local credentials. If revocation cannot be confirmed, also remove the application's access in your Google Account. Operational idempotency records remain; a new authorization gets a new account namespace.
 
 ## Enable an exact live action
+
+For Railway, first follow the cloud setup below. Local and cloud writes share the same confirmation and target policies.
 
 Start with a dedicated test account and disposable document. Review the target and exact payload first.
 
@@ -141,9 +143,52 @@ Run `npm test` for offline unit/component, SQLite concurrency/restart, HTTP-mock
 - [Problem statement](docs/problemStatement.md)
 - [Architecture](docs/architecture.md)
 - [Implementation plan](docs/implementation-plan.md)
+- [Railway deployment plan](docs/deployment-plan.md)
 - [Dependency decisions](docs/dependency-decisions.md)
 - [Security](docs/security.md)
 - [Learning checkpoints](docs/learning-checkpoints.md)
 - [Verification status](docs/verification-status.md)
 
-Core implementation and offline checks are complete. Live OAuth/account actions and an interactive host demonstration remain external validation steps; see the verification status for current evidence.
+Local and HTTP implementation checks are complete. Railway/managed-issuer setup, container execution in the target environment, and an interactive host demonstration remain external validation steps; see the verification status for current evidence.
+
+## Railway setup
+
+The Railway code is implemented. External setup needs your service domain, a managed OAuth issuer, approved client IDs, an encryption key and a volume. See [deployment-plan.md](docs/deployment-plan.md) and [the Railway variable template](examples/railway.env.example).
+
+1. Build/test the Docker image or use the included GitHub CI workflow. Docker Desktop/Engine is required locally; the VS Code Docker extension alone is not an engine. Connect the deployment branch to Railway and generate its public domain.
+2. Register `https://YOUR_DOMAIN/mcp` as the API resource/audience with a managed issuer such as Auth0. Create a backend machine-to-machine client and a separate operator client.
+3. Give the backend `mcp:read` plus only needed `mcp:write:docs`/`mcp:write:gmail` scopes. Give the operator only `mcp:admin:credentials`. Set client allowlists, issuer and JWKS URL from your provider.
+4. Mount a persistent volume at `/data`, use one replica and set the runtime variables. Keep `DRY_RUN=true` and draft/send/append gates false. Generate a random 32-byte base64 encryption key using a trusted secret tool; store it in Railway variables, not Git or chat.
+5. Use `RAILWAY_RUN_UID=0` for the container entrypoint to initialize the root-owned volume; it then drops to the `node` user before starting the application. `/readyz` is the healthcheck, and the server uses Railway's injected `PORT`.
+6. Run `npm run verify:remote` locally with `MCP_REMOTE_URL` and a short-lived backend `MCP_ACCESS_TOKEN` in a private environment file. It checks unauthorized denial, five-tool discovery and an offline preview without sending email.
+7. Temporarily enable `CREDENTIAL_PROVISIONING_ENABLED=true` on Railway with all write gates off. Run the provisioning command below, disable provisioning, then reconnect.
+8. Set `VERIFY_GOOGLE_AUTH=true` for an optional protected account-status check. Enable live capabilities only for separately approved exact targets/content.
+
+The cloud store uses AES-256-GCM and atomic encrypted-file updates. The key is outside the volume; SQLite and encrypted credentials persist under `/data`. The Google client ID/secret must match the locally authorized Desktop client. No public Google OAuth callback or plaintext token environment fallback is provided.
+
+### Provision existing local authorization
+
+Create an ignored local `.env.provision` containing:
+
+```dotenv
+MCP_REMOTE_URL=https://YOUR_DOMAIN/mcp
+CREDENTIAL_ENCRYPTION_KEY=YOUR_RAILWAY_ENCRYPTION_KEY
+MCP_PROVISION_CONFIRMED=true
+MCP_OPERATOR_TOKEN_URL=https://YOUR_ISSUER/oauth/token
+MCP_OPERATOR_CLIENT_ID=YOUR_OPERATOR_CLIENT_ID
+MCP_OPERATOR_CLIENT_SECRET=YOUR_OPERATOR_CLIENT_SECRET
+```
+
+Run locally:
+
+```sh
+ENV_FILE=.env.provision npm run credentials:provision
+```
+
+The command reads the OS keyring, encrypts locally and uploads only an encrypted envelope over HTTPS with an admin token. It does not print tokens or save a plaintext export. Alternatively supply a short-lived `MCP_OPERATOR_ACCESS_TOKEN` instead of operator client credentials. Keep `GOOGLE_KEYRING_ACCOUNT` consistent if you changed the default account label.
+
+HTTP accepts signed RS256/ES256 JWTs with the configured issuer, resource audience, expiry and approved `client_id`, `azp`, or machine-to-machine `sub`. Permissions come from `scope` or provider `permissions`. Missing tokens receive a protected-resource metadata challenge. Read scope permits previews; live actions still require write scope, feature gates, target restrictions and confirmation.
+
+`MCP_RESPONSE_MODE=auto` preserves streaming when needed; `sse` forces modern results to stream. Older 2025-era stateless clients are supported too. Health/metadata routes never call Google. Provisioning is outside MCP tool discovery and disabled by default.
+
+The included GitHub workflow runs offline tests and builds/checks the Linux container, non-root Node execution, readiness and volume persistence after restart with no Google account. This workflow must run before claiming the image is verified. Railway volume-backed redeploys can have brief downtime; do not repeat uncertain writes just because a service restarted.

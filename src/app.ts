@@ -2,7 +2,7 @@ import { ZodError } from 'zod';
 import type { Config } from './config.js';
 import { AppError, safeError } from './errors.js';
 import { GoogleAuth, type AuthProvider } from './auth/oauth.js';
-import { KeyringCredentialStore } from './auth/credential-store.js';
+import { createCredentialStore } from './auth/store-factory.js';
 import { GoogleWorkspace, type WorkspaceApi, type DocumentInfo } from './google/workspace.js';
 import { googleError } from './google/errors.js';
 import { draftSchema, sendSchema } from './schemas/email.js';
@@ -24,7 +24,7 @@ export class Application {
   private readonly log: (event: LogEvent) => void;
   private ownedOperations?: Operations;
   constructor(private readonly config: Config, deps: Dependencies = {}) {
-    this.auth = deps.auth ?? new GoogleAuth(config, new KeyringCredentialStore(config.keyringAccount));
+    this.auth = deps.auth ?? new GoogleAuth(config, createCredentialStore(config));
     this.api = deps.api ?? new GoogleWorkspace(config);
     this.log = deps.log ?? createLogger(config.logLevel);
     this.writes = new WriteCoordinator(deps.operations ?? (() => {

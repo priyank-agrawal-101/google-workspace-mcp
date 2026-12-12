@@ -4,6 +4,11 @@ import { AppError } from './errors.js';
 import { validateAddress } from './address.js';
 
 export interface Config {
+  transport: 'stdio' | 'streamable-http';
+  credentialStore: 'keyring' | 'encrypted-file';
+  credentialPath: string;
+  encryptionKey?: string;
+  http?: HttpConfig;
   dryRun: boolean;
   draftEnabled: boolean;
   sendEnabled: boolean;
@@ -27,6 +32,23 @@ export interface Config {
   keyringAccount: string;
 }
 
+export interface HttpConfig {
+  host: string;
+  port: number;
+  publicUrl: string;
+  issuer: string;
+  audience: string;
+  jwksUrl: string;
+  clientIds: string[];
+  adminClientIds: string[];
+  allowedOrigins: string[];
+  provisioningEnabled: boolean;
+  maxBodyBytes: number;
+  maxRequestsPerMinute: number;
+  shutdownMs: number;
+  responseMode: 'auto' | 'sse' | 'json';
+}
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const invalid = (key: string): never => { throw new AppError('INVALID_ARGUMENT', `Invalid configuration: ${key}.`); };
   const bool = (key: string, fallback: boolean) => {
@@ -44,6 +66,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     return result;
   };
   const list = (key: string) => (env[key] ?? '').split(',').map(x => x.trim()).filter(Boolean);
+  const transport = env.MCP_TRANSPORT || 'stdio';
+  if (transport !== 'stdio' && transport !== 'streamable-http') invalid('MCP_TRANSPORT');
+  const credentialStore = env.CREDENTIAL_STORE || 'keyring';
+  if (credentialStore !== 'keyring' && credentialStore !== 'encrypted-file') invalid('CREDENTIAL_STORE');
   const base = process.platform === 'darwin'
     ? join(homedir(), 'Library', 'Application Support')
     : process.platform === 'win32'
@@ -51,8 +77,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       : (env.XDG_DATA_HOME || join(homedir(), '.local', 'share'));
   const dataDir = env.APP_DATA_DIR || join(base, 'google-workspace-mcp');
   const sqlitePath = env.SQLITE_PATH || join(dataDir, 'operations.sqlite');
+  const credentialPath = env.GOOGLE_CREDENTIAL_PATH || join(dataDir, 'google-credentials.enc.json');
   if (!isAbsolute(dataDir)) invalid('APP_DATA_DIR (use an absolute path)');
   if (!isAbsolute(sqlitePath)) invalid('SQLITE_PATH (use an absolute path)');
+  if (!isAbsolute(credentialPath)) invalid('GOOGLE_CREDENTIAL_PATH (use an absolute path)');
+  if (resolve(credentialPath) === resolve(sqlitePath)) invalid('GOOGLE_CREDENTIAL_PATH (must differ from SQLITE_PATH)');
+  const encryptionKey = env.CREDENTIAL_ENCRYPTION_KEY;
+  if (credentialStore === 'encrypted-file' && (!encryptionKey || !/^[A-Za-z0-9+/]{43}=$/.test(encryptionKey) || Buffer.from(encryptionKey, 'base64').length !== 32 || Buffer.from(encryptionKey, 'base64').toString('base64') !== encryptionKey)) invalid('CREDENTIAL_ENCRYPTION_KEY (32 bytes in canonical base64)');
   const domains = list('EMAIL_ALLOWED_RECIPIENT_DOMAINS').map(x => x.toLowerCase());
   if (domains.some(x => x.length > 253 || x.split('.').some(label => label.length > 63) || !/^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,63}$/.test(x))) invalid('EMAIL_ALLOWED_RECIPIENT_DOMAINS');
   const addresses = list('EMAIL_ALLOWED_RECIPIENT_ADDRESSES');
@@ -67,7 +98,48 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     const url = new URL(redirectUri);
     if (url.protocol !== 'http:' || url.hostname !== '127.0.0.1' || !url.port || url.username || url.password || url.search || url.hash) invalid('GOOGLE_REDIRECT_URI');
   } catch { invalid('GOOGLE_REDIRECT_URI'); }
+  let http: HttpConfig | undefined;
+  if (transport === 'streamable-http') {
+    if (credentialStore !== 'encrypted-file') invalid('CREDENTIAL_STORE (HTTP requires encrypted-file)');
+    const urlValue = (key: string, fallback?: string) => {
+      const value = env[key] || fallback;
+      try {
+        if (!value) return invalid(key);
+        const url = new URL(value);
+        const localTest = env.NODE_ENV !== 'production' && ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname);
+        if ((url.protocol !== 'https:' && !(localTest && url.protocol === 'http:')) || url.username || url.password || url.hash || url.search) return invalid(key);
+        return url.toString();
+      } catch { return invalid(key); }
+    };
+    const publicUrl = urlValue('MCP_PUBLIC_URL');
+    if (new URL(publicUrl).pathname !== '/mcp') invalid('MCP_PUBLIC_URL (must end in /mcp)');
+    const issuer = urlValue('MCP_AUTH_ISSUER');
+    const audience = env.MCP_AUTH_AUDIENCE || publicUrl;
+    if (audience !== publicUrl) invalid('MCP_AUTH_AUDIENCE (must match MCP_PUBLIC_URL)');
+    const clientIds = list('MCP_AUTH_ALLOWED_CLIENT_IDS');
+    const adminClientIds = list('MCP_ADMIN_CLIENT_IDS');
+    if (!clientIds.length) invalid('MCP_AUTH_ALLOWED_CLIENT_IDS');
+    if ([...clientIds, ...adminClientIds].some(x => x.length > 200 || !/^[A-Za-z0-9._:@-]+$/.test(x))) invalid('MCP client IDs');
+    const provisioningEnabled = bool('CREDENTIAL_PROVISIONING_ENABLED', false);
+    if (provisioningEnabled && (!adminClientIds.length || !bool('DRY_RUN', true) || bool('GMAIL_DRAFT_ENABLED', false) || bool('EMAIL_SEND_ENABLED', false) || bool('DOCS_APPEND_ENABLED', false))) invalid('CREDENTIAL_PROVISIONING_ENABLED (requires admin clients, dry run, and all write gates disabled)');
+    const port = number(env.PORT ? 'PORT' : 'MCP_PORT', 3000);
+    if (port > 65535) invalid('PORT/MCP_PORT');
+    const allowedOrigins = list('MCP_ALLOWED_ORIGINS').map(value => {
+      try { const url = new URL(value); const local = env.NODE_ENV !== 'production' && ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname);
+        if (url.origin !== value || url.username || url.password || (url.protocol !== 'https:' && !(local && url.protocol === 'http:'))) return invalid('MCP_ALLOWED_ORIGINS'); return value; }
+      catch { return invalid('MCP_ALLOWED_ORIGINS'); }
+    });
+    const responseMode = env.MCP_RESPONSE_MODE || 'auto';
+    if (!['auto', 'sse', 'json'].includes(responseMode)) invalid('MCP_RESPONSE_MODE');
+    http = { host: env.MCP_HOST || '127.0.0.1', port, publicUrl, issuer, audience,
+      jwksUrl: urlValue('MCP_AUTH_JWKS_URL', new URL('.well-known/jwks.json', issuer.endsWith('/') ? issuer : issuer + '/').toString()),
+      clientIds, adminClientIds, allowedOrigins, provisioningEnabled,
+      maxBodyBytes: number('MCP_MAX_BODY_BYTES', 1048576), maxRequestsPerMinute: number('MCP_MAX_REQUESTS_PER_MINUTE', 120),
+      shutdownMs: number('MCP_SHUTDOWN_TIMEOUT_MS', 30000), responseMode: responseMode as HttpConfig['responseMode'] };
+  }
   return {
+    transport: transport as Config['transport'], credentialStore: credentialStore as Config['credentialStore'],
+    credentialPath: resolve(credentialPath), encryptionKey, http,
     dryRun: bool('DRY_RUN', true), draftEnabled: bool('GMAIL_DRAFT_ENABLED', false),
     sendEnabled: bool('EMAIL_SEND_ENABLED', false), appendEnabled: bool('DOCS_APPEND_ENABLED', false),
     allowedAddresses: normalizedAddresses!, allowedDomains: domains, allowedDocuments: documents,

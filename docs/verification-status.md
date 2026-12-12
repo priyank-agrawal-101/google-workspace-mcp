@@ -15,17 +15,21 @@ The local implementation is complete; Release 1 external acceptance is still pen
 - Supplied Desktop OAuth client-file configuration validated locally without consent, token exchange or Google API calls.
 - User completed browser consent; `google_auth_status` through a real MCP client reports `connected: true`, `validation: validated`, compose/Docs scopes granted, and no missing scopes. Global dry run remains true; Docs append remains disabled.
 - One user-approved Google Docs append passed through the real MCP server. A before/after Google API read verified the exact 50-character insertion and preservation of all existing text. Only the target document was enabled in a temporary process; local `.env` remained unchanged. This was an approved manual check, not the dedicated-account suite.
+- One user-requested test email passed through the real MCP Gmail send tool; Google returned a message ID and thread ID confirming success. Only the approved recipient was enabled in a temporary process, with confirmation and a stable idempotency key. Local `.env` remained unchanged.
 - Official client configuration documentation and non-persistent Codex CLI config parsing.
+- Railway preparation: authenticated HTTP serving, managed-issuer JWT validation, per-tool scopes, host/origin/body limits, encrypted credential persistence, isolated provisioning and production HTTP lifecycle tests are implemented. The expanded offline suite has 104 passing tests across ten files; type checking, linting and build passed.
+- Dockerfile, root-owned volume initialization with privilege drop, Railway config and a Linux-container GitHub CI workflow are present. The Node image tag and Railway configuration fields were checked against official sources.
 
 ## Pending external acceptance
 
 - Real expired-token refresh and disconnect against the chosen account (browser consent and current-token validation have passed).
 - Dedicated test-account confirmation; only the test recipient has been provided.
 - Dedicated-account targets and approvals for the remaining email actions.
-- One real Gmail draft and one approved send (Docs metadata lookup and append/preservation proof have passed).
+- One real Gmail draft (approved send, Docs metadata lookup and append/preservation proof have passed).
 - Interactive tool invocation in an actual agent host. The standard SDK client has been tested; agent-host UI has not.
 - Linux/Windows execution and credential backends.
+- Docker engine/container execution, real managed-issuer configuration, Railway volume/domain/variables setup, cloud provisioning and remote backend acceptance. Docker Desktop/Engine is not available here; a VS Code extension does not supply it.
 
-One approved test document append has been performed and verified. No live email or Gmail draft has been created. The local `.env` keeps `DRY_RUN=true`; Gmail feature gates are enabled for authorization, while Docs append remains disabled. Live test flags are false.
+One approved test document append has been verified and one approved test email has been sent. No Gmail draft has been created. The local `.env` keeps `DRY_RUN=true`; Gmail feature gates are enabled for authorization, while Docs append remains disabled. Live test flags are false.
 
-See [live-testing.md](live-testing.md) for the exact proposed payloads and [client-setup.md](client-setup.md) for the host check. HTTP/REST, attachments, formatting, packaging/publication and enterprise accounts remain deferred per the authoritative specification.
+See [live-testing.md](live-testing.md) for live payloads, [client-setup.md](client-setup.md) for the host check and [deployment-plan.md](deployment-plan.md) for Railway. HTTP/cloud-storage code is implemented; actual cloud deployment remains pending. REST, attachments, formatting, npm distribution and enterprise accounts remain deferred.
