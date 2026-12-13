@@ -44,7 +44,7 @@ describe('protected single-backend mode', () => {
       expect(denied.status).toBe(401); expect(denied.headers.get('www-authenticate')).toBe('Bearer realm="google-workspace-mcp"');
       expect((await fetch(url + '/.well-known/oauth-protected-resource/mcp')).status).toBe(404);
       await client.connect(new StreamableHTTPClientTransport(new URL(url + '/mcp'), { requestInit: { headers: { Authorization: `Bearer ${backend}` } } }));
-      expect((await client.listTools()).tools).toHaveLength(5);
+      expect((await client.listTools()).tools).toHaveLength(8);
       expect((await client.callTool({ name: 'gmail_send_email', arguments: { to: ['test@example.com'], subject: 'Preview', body: 'Test', dry_run: true } })).structuredContent).toMatchObject({ status: 'dry_run' });
       const record = { namespace: randomUUID(), tokens: { refresh_token: 'FAKE_REFRESH' } };
       const body = JSON.stringify(new CredentialCipher(config.encryptionKey!).encrypt(record));

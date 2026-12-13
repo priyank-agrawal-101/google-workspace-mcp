@@ -47,6 +47,10 @@ export class Operations {
       PRAGMA user_version = 1;
     `);
   }
+  createdDocument(namespace: string, id: string): boolean {
+    return !!this.db.prepare(`SELECT 1 FROM operations WHERE namespace=? AND tool='google_docs_create_document'
+      AND state='succeeded' AND json_extract(result, '$.document_id')=?`).get(namespace, id);
+  }
   close() { this.db.close(); }
   private transaction<T>(fn: () => T): T { return this.db.transaction(fn).immediate(); }
   claim(namespace: string, tool: WriteTool, key: string | undefined, hash: string): Claim {

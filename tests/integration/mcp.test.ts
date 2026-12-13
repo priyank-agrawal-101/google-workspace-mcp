@@ -6,7 +6,7 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 
 describe('real MCP stdio server', () => {
-  it('discovers five tools, calls offline previews, and returns clean structured errors', async () => {
+  it('discovers eight tools, calls offline previews, and returns clean structured errors', async () => {
     const transport = new StdioClientTransport({ command: process.execPath, args: ['--import', 'tsx', resolve('src/index.ts')],
       env: { DRY_RUN: 'true', LOG_LEVEL: 'info', ENV_FILE: resolve('tests/no-such-env-file') }, stderr: 'pipe' });
     let logs = ''; transport.stderr?.on('data', chunk => { logs += String(chunk); });
@@ -14,10 +14,10 @@ describe('real MCP stdio server', () => {
     try {
       await client.connect(transport);
       const listing = await client.listTools();
-      expect(listing.tools.map(x => x.name)).toEqual(['google_auth_status', 'gmail_create_draft', 'gmail_send_email', 'google_docs_get_document_info', 'google_docs_append_text']);
+      expect(listing.tools.map(x => x.name)).toEqual(['google_auth_status', 'gmail_create_draft', 'gmail_send_email', 'google_docs_get_document_info', 'google_docs_append_text', 'google_docs_create_document', 'google_docs_read_document', 'google_docs_replace_text']);
       for (const tool of listing.tools) {
         expect(tool.inputSchema.type).toBe('object'); expect(tool.description).toBeTruthy();
-        expect(tool.annotations?.readOnlyHint).toBe(tool.name === 'google_auth_status' || tool.name === 'google_docs_get_document_info');
+        expect(tool.annotations?.readOnlyHint).toBe(tool.name === 'google_auth_status' || tool.name === 'google_docs_get_document_info' || tool.name === 'google_docs_read_document');
       }
       const result = await client.callTool({ name: 'gmail_send_email', arguments: { to: ['test@example.com'], subject: 'MCP', body: 'PRIVATE MCP BODY' } });
       expect(result.structuredContent).toMatchObject({ status: 'dry_run', target_access_checked: false });

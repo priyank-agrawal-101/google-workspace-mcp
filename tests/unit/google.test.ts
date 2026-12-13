@@ -67,3 +67,45 @@ describe('safe mapping and retry policy', () => {
     expect(error.code).toBe('CONFLICT'); expect(error.message).not.toContain('PRIVATE TEXT');
   });
 });
+
+describe('weekly document Google endpoints', () => {
+  it('creates an empty document once, retaining its confirmed ID', async () => {
+    nock('https://docs.googleapis.com').post('/v1/documents', { title: 'Groww 2026-W48' }).query({ fields: 'documentId,title' })
+      .reply(200, { documentId: 'NEW_ID', title: 'Groww 2026-W48' });
+    expect(await new GoogleWorkspace(config).createDocument(session, 'Groww 2026-W48'))
+      .toMatchObject({ status: 'created', document_id: 'NEW_ID', content_written: false });
+  });
+  it.each([500, 401, 403])('does not retry document creation after HTTP %i', async status => {
+    nock('https://docs.googleapis.com').post('/v1/documents').query(true).reply(status, {});
+    await expect(new GoogleWorkspace(config).createDocument(session, 'Pulse'))
+      .rejects.toMatchObject({ code: status === 500 ? 'OUTCOME_UNKNOWN' : status === 401 ? 'AUTH_EXPIRED' : 'PERMISSION_DENIED' });
+  });
+  it('preserves unknown outcome when creation lacks a valid confirmed ID', async () => {
+    nock('https://docs.googleapis.com').post('/v1/documents').query(true).reply(200, { title: 'Pulse' });
+    await expect(new GoogleWorkspace(config).createDocument(session, 'Pulse')).rejects.toMatchObject({ code: 'OUTCOME_UNKNOWN' });
+  });
+  it('reads body and revision for the selected tab, not recipient access', async () => {
+    nock('https://docs.googleapis.com').get('/v1/documents/ID').query({ includeTabsContent: 'true', fields: 'documentId,title,revisionId,body,tabs' })
+      .reply(200, { documentId: 'ID', revisionId: 'rev', tabs: [{ tabProperties: { tabId: 't' }, documentTab: {
+        body: { content: [{ paragraph: { elements: [{ textRun: { content: 'Pulse\n' } }] }, endIndex: 7 }] },
+      } }] });
+    expect(await new GoogleWorkspace(config).readDocument(session, 'ID', 't')).toMatchObject({ text: 'Pulse\n', end_index: 6, tab_id: 't', revision_id: 'rev' });
+  });
+  it('replaces in a single revision-guarded batch and reports unverified layout/access', async () => {
+    const info = { document_id: 'ID', document_title: 'Test', document_url: 'url', tabs: [], tab_id: 't',
+      revision_id: 'rev', text: 'old\n', end_index: 4, replaceable: true };
+    nock('https://docs.googleapis.com').post('/v1/documents/ID:batchUpdate', {
+      writeControl: { requiredRevisionId: 'rev' }, requests: [
+        { deleteContentRange: { range: { startIndex: 1, endIndex: 4, tabId: 't' } } },
+        { insertText: { text: 'Pulse 😀', location: { index: 1, tabId: 't' } } },
+      ],
+    }).reply(200, {});
+    expect(await new GoogleWorkspace(config).replaceText(session, info, 'Pulse 😀', 'rev'))
+      .toMatchObject({ status: 'replaced', body_verified: false, layout_verified: false, recipient_access_verified: false });
+  });
+  it('does not retry an ambiguous replacement', async () => {
+    nock('https://docs.googleapis.com').post('/v1/documents/ID:batchUpdate').reply(500, {});
+    const info = { document_id: 'ID', document_title: 'Test', document_url: 'url', tabs: [], text: '\n', end_index: 1, replaceable: true };
+    await expect(new GoogleWorkspace(config).replaceText(session, info, 'Pulse', 'rev')).rejects.toMatchObject({ code: 'OUTCOME_UNKNOWN' });
+  });
+});

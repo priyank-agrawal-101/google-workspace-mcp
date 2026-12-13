@@ -13,6 +13,9 @@ export interface Config {
   draftEnabled: boolean;
   sendEnabled: boolean;
   appendEnabled: boolean;
+  createEnabled: boolean;
+  replaceEnabled: boolean;
+  allowedDocumentTitles: string[];
   allowedAddresses: string[];
   allowedDomains: string[];
   allowedDocuments: string[];
@@ -138,7 +141,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     if (!clientIds.length) invalid('MCP_AUTH_ALLOWED_CLIENT_IDS');
     if ([...clientIds, ...adminClientIds].some(x => x.length > 200 || !/^[A-Za-z0-9._:@-]+$/.test(x))) invalid('MCP client IDs');
     const provisioningEnabled = bool('CREDENTIAL_PROVISIONING_ENABLED', false);
-    if (provisioningEnabled && (!adminClientIds.length || !bool('DRY_RUN', true) || bool('GMAIL_DRAFT_ENABLED', false) || bool('EMAIL_SEND_ENABLED', false) || bool('DOCS_APPEND_ENABLED', false))) invalid('CREDENTIAL_PROVISIONING_ENABLED (requires admin clients, dry run, and all write gates disabled)');
+    if (provisioningEnabled && (!adminClientIds.length || !bool('DRY_RUN', true) || bool('GMAIL_DRAFT_ENABLED', false) || bool('EMAIL_SEND_ENABLED', false) || bool('DOCS_APPEND_ENABLED', false) || bool('DOCS_CREATE_ENABLED', false) || bool('DOCS_REPLACE_ENABLED', false))) invalid('CREDENTIAL_PROVISIONING_ENABLED (requires admin clients, dry run, and all write gates disabled)');
     const port = number(env.PORT ? 'PORT' : 'MCP_PORT', 3000);
     if (port > 65535) invalid('PORT/MCP_PORT');
     const allowedOrigins = list('MCP_ALLOWED_ORIGINS').map(value => {
@@ -160,6 +163,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     credentialPath: resolve(credentialPath), encryptionKey, http,
     dryRun: bool('DRY_RUN', true), draftEnabled: bool('GMAIL_DRAFT_ENABLED', false),
     sendEnabled: bool('EMAIL_SEND_ENABLED', false), appendEnabled: bool('DOCS_APPEND_ENABLED', false),
+    createEnabled: bool('DOCS_CREATE_ENABLED', false), replaceEnabled: bool('DOCS_REPLACE_ENABLED', false),
+    allowedDocumentTitles: list('DOCS_ALLOWED_DOCUMENT_TITLES'),
     allowedAddresses: normalizedAddresses!, allowedDomains: domains, allowedDocuments: documents,
     maxSendsPerHour: number('EMAIL_MAX_SENDS_PER_HOUR', 20), maxRecipients: number('EMAIL_MAX_RECIPIENTS', 20),
     maxSubjectBytes: number('EMAIL_MAX_SUBJECT_BYTES', 998), maxBodyBytes: number('EMAIL_MAX_BODY_BYTES', 100000),

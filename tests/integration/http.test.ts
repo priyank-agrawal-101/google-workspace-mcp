@@ -29,7 +29,9 @@ async function setup(env: Record<string, string> = {}) {
   const verifier = new JwtVerifier(config.http!, createLocalJWKSet({ keys: [{ ...await exportJWK(pair.publicKey), kid: 'test', alg: 'RS256' }] }));
   const auth = { status: vi.fn(async () => ({ status: 'ok', connected: false })),
     authorize: vi.fn(async () => ({ namespace: 'fake-account', accessToken: 'FAKE-NOT-GOOGLE', scopes: [COMPOSE_SCOPE, DOCS_SCOPE] })) };
-  const api = { sendEmail: vi.fn(async () => ({ status: 'sent', message_id: 'fake-message' })),
+  const api = { createDocument: vi.fn(async () => ({ status: 'created', document_id: 'ID' })),
+    readDocument: vi.fn(async () => ({ document_id: 'ID', document_title: 'Test', document_url: 'url', tabs: [], revision_id: 'rev', text: 'old\n', end_index: 4, replaceable: true })),
+    replaceText: vi.fn(async () => ({ status: 'replaced' })), sendEmail: vi.fn(async () => ({ status: 'sent', message_id: 'fake-message' })),
     createDraft: vi.fn(async () => ({ status: 'draft_created', draft_id: 'fake-draft' })),
     getDocument: vi.fn(async () => ({ document_id: 'ID', document_title: 'Test', document_url: 'url', tabs: [] })),
     appendText: vi.fn(async () => ({ status: 'appended' })) };
@@ -69,12 +71,12 @@ describe('authenticated HTTP with no real Google calls', () => {
   });
   it('discovers all tools and permits read-scope previews without Google access', async () => {
     const { connect, auth, api } = await setup();
-    const client = await connect(); expect((await client.listTools()).tools).toHaveLength(5);
+    const client = await connect(); expect((await client.listTools()).tools).toHaveLength(8);
     const result = await client.callTool({ name: 'gmail_send_email', arguments: { to: ['test@example.com'], subject: 'Test', body: 'PRIVATE BODY', dry_run: true } });
     expect(result.structuredContent).toMatchObject({ status: 'dry_run' });
     expect(auth.authorize).not.toHaveBeenCalled(); expect(api.sendEmail).not.toHaveBeenCalled();
     await client.close();
-    const another = await connect(); expect((await another.listTools()).tools).toHaveLength(5);
+    const another = await connect(); expect((await another.listTools()).tools).toHaveLength(8);
   });
   it('requires write scope and preserves confirmation, idempotency and current policies', async () => {
     const { connect, api } = await setup({ DRY_RUN: 'false', EMAIL_SEND_ENABLED: 'true', EMAIL_ALLOWED_RECIPIENT_ADDRESSES: 'test@example.com' });
@@ -88,6 +90,29 @@ describe('authenticated HTTP with no real Google calls', () => {
     expect((await writer.callTool({ name: 'gmail_send_email', arguments: args })).structuredContent).toMatchObject({ status: 'sent' });
     expect((await writer.callTool({ name: 'gmail_send_email', arguments: args })).structuredContent).toMatchObject({ idempotency_replayed: true });
     expect(api.sendEmail).toHaveBeenCalledTimes(1);
+  });
+  it('protects new Docs tools at the HTTP scope boundary', async () => {
+    const { connect, auth, api } = await setup({ DRY_RUN: 'false', DOCS_CREATE_ENABLED: 'true',
+      DOCS_REPLACE_ENABLED: 'true', DOCS_ALLOWED_DOCUMENT_TITLES: 'Groww 2026-W48', DOCS_ALLOWED_DOCUMENT_IDS: 'ID' });
+    const reader = await connect();
+    const create = { title: 'Groww 2026-W48', confirm_create: true, idempotency_key: 'create' };
+    expect((await reader.callTool({ name: 'google_docs_create_document', arguments: { ...create, dry_run: true } })).structuredContent)
+      .toMatchObject({ status: 'dry_run' });
+    expect(auth.authorize).not.toHaveBeenCalled();
+    expect((await reader.callTool({ name: 'google_docs_create_document', arguments: create })).structuredContent)
+      .toMatchObject({ code: 'PERMISSION_DENIED' });
+    const writer = await connect('mcp:read mcp:write:docs');
+    expect((await writer.callTool({ name: 'google_docs_create_document', arguments: create })).structuredContent)
+      .toMatchObject({ status: 'created' });
+    expect(api.createDocument).toHaveBeenCalledTimes(1);
+    expect((await reader.callTool({ name: 'google_docs_read_document', arguments: { document_id: 'ID' } })).structuredContent)
+      .toMatchObject({ status: 'ok', layout_verified: false, recipient_access_verified: false });
+    const replace = { document_id: 'ID', text: 'Pulse', required_revision_id: 'rev', confirm_replace: true, idempotency_key: 'replace' };
+    expect((await reader.callTool({ name: 'google_docs_replace_text', arguments: replace })).structuredContent)
+      .toMatchObject({ code: 'PERMISSION_DENIED' });
+    expect((await writer.callTool({ name: 'google_docs_replace_text', arguments: replace })).structuredContent)
+      .toMatchObject({ status: 'replaced' });
+    expect(api.replaceText).toHaveBeenCalledTimes(1); expect(api.sendEmail).not.toHaveBeenCalled();
   });
   it('isolates admin provisioning and persists only authenticated ciphertext', async () => {
     const { url, token, dir, key } = await setup({ CREDENTIAL_PROVISIONING_ENABLED: 'true' });
@@ -126,7 +151,7 @@ describe('authenticated HTTP with no real Google calls', () => {
     const client = new Client({ name: 'sse-test', version: '1.0.0' }); cleanup.push(() => client.close());
     await client.connect(new StreamableHTTPClientTransport(new URL(url + '/mcp'), { requestInit: { headers: { Authorization: `Bearer ${bearer}` } },
       fetch: async (input, init) => { const response = await fetch(input, init); types.push(response.headers.get('content-type') ?? ''); return response; } }));
-    expect((await client.listTools()).tools).toHaveLength(5);
+    expect((await client.listTools()).tools).toHaveLength(8);
     await client.callTool({ name: 'gmail_send_email', arguments: { to: ['test@example.com'], subject: 'Test', body: 'PRIVATE_STREAM_BODY', dry_run: true } });
     expect(types.some(x => x.startsWith('text/event-stream'))).toBe(true);
     expect(logs()).not.toContain(bearer); expect(logs()).not.toContain('PRIVATE_STREAM_BODY');

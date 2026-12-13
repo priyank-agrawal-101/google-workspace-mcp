@@ -5,13 +5,13 @@ import { OAuth2Client, CodeChallengeMethod, type Credentials } from 'google-auth
 import type { Config } from '../config.js';
 import { AppError } from '../errors.js';
 import { googleError } from '../google/errors.js';
-import { requestedScopes, supportsTool, type WriteTool } from '../policy/write-policy.js';
+import { requestedScopes, supportsTool, type WriteTool, type ReadDocumentTool } from '../policy/write-policy.js';
 import type { CredentialStore, StoredCredential } from './credential-store.js';
 
 export interface AuthSession { namespace: string; accessToken: string; scopes: string[]; email?: string }
 export interface AuthProvider {
   status(): Promise<Record<string, unknown>>;
-  authorize(tool: WriteTool | 'google_docs_get_document_info'): Promise<AuthSession>;
+  authorize(tool: WriteTool | ReadDocumentTool): Promise<AuthSession>;
 }
 export async function oauthClient(config: Config): Promise<OAuth2Client> {
   let clientId = config.clientId, clientSecret = config.clientSecret;
@@ -61,13 +61,14 @@ export class GoogleAuth implements AuthProvider {
       throw err;
     }
   }
-  async authorize(tool: WriteTool | 'google_docs_get_document_info'): Promise<AuthSession> {
+  async authorize(tool: WriteTool | ReadDocumentTool): Promise<AuthSession> {
     const session = await this.session();
     if (!supportsTool(session.scopes, tool)) throw new AppError('INSUFFICIENT_SCOPE', 'Reconnect Google with the scope required for this capability.');
     return session;
   }
   async status(): Promise<Record<string, unknown>> {
     const policies = { gmail_draft_enabled: this.config.draftEnabled, gmail_send_enabled: this.config.sendEnabled,
+      docs_create_enabled: this.config.createEnabled, docs_replace_enabled: this.config.replaceEnabled,
       docs_append_enabled: this.config.appendEnabled, dry_run: this.config.dryRun };
     try {
       const session = await this.session();

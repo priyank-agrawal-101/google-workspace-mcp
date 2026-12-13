@@ -1,0 +1,32 @@
+# Weekly document publication — v0.2.0
+
+This increment adds empty-document creation, bounded paragraph body readback and controlled replacement. The original append contract remains available. All Google operations stay inside the MCP server; clients must discover these schemas before integrating them. The release is locally tested, not yet verified on Railway.
+
+| Tool | Required inputs | Live result |
+| --- | --- | --- |
+| `google_docs_create_document` | `title`, `idempotency_key`; `confirm_create=true` after exact action approval | `status=created`, confirmed `document_id`/URL, `content_written=false` |
+| `google_docs_read_document` | `document_id`; optional explicit `tab_id` | `status=ok`, exact paragraph `text`, revision, tab and `replaceable` |
+| `google_docs_replace_text` | `document_id`, `text`, `required_revision_id`, `idempotency_key`; `confirm_replace=true` after exact action approval; optional `tab_id` | `status=replaced`, confirmed target, `body_verified=false`, layout/access unverified |
+
+Both writes accept `dry_run=true`. Global dry run overrides false/absent per-call dry run. Preview never opens credentials, queries Google or records a live operation. Creation previews include title-policy diagnostics. Replacement previews cannot verify target policy, existence, revision or structural suitability; these are checked on the live path.
+
+Creation requires `DOCS_CREATE_ENABLED=true` and an exact title in the comma-separated `DOCS_ALLOWED_DOCUMENT_TITLES` list; empty lists deny it. A successful creation records the returned ID in the existing durable operation result. Read/replacement require either an exact ID in `DOCS_ALLOWED_DOCUMENT_IDS` or that confirmed creation in the current Google authorization namespace. This never expands the legacy append allowlist. A new OAuth authorization namespace does not inherit previous created-document access; explicitly allowlist old IDs if appropriate. Creation does not modify sharing; inspect actual access rather than assuming privacy from its title or result.
+
+Replacement requires `DOCS_REPLACE_ENABLED=true`. The server reads the selected body before dispatch and refuses stale revisions and non-text structures (tables, inline objects, section breaks after the initial break). Multi-tab documents require an explicit tab. In one Google batch, it deletes the selected plain paragraph body excluding the mandatory final newline, then inserts the exact supplied text at index 1. UTF-16 indices come from Google, never Unicode code-point counts. `requiredRevisionId` also guards edits between the preflight read and batch dispatch. Plain replacement is destructive and may reset text/paragraph formatting; it is intended for dedicated pulse Docs, not arbitrary rich documents. Body readback returns paragraph text, not a complete representation of tables, images, headers, footers or comments; `replaceable=false` flags unsupported body structures. Read and inserted-text limits use the existing `DOCS_MAX_APPEND_CHARACTERS` setting, default 20000 Unicode code points.
+
+Every new write requires a stable, nonempty key. The existing account/tool/key claim, durable dispatch marker, payload conflict, confirmed replay, concurrent-owner fencing and unknown-outcome rules apply. Creation and content replacement are separate effects with separate keys/checkpoints: a failed replacement must never cause another creation. The server has no logical-week guard across different keys or authorization namespaces; the client must persist a week-to-Doc mapping and prevent blind replacement/resends. Provider writes have zero automatic retries. A missing create ID, lost response or crash after dispatch remains unknown; inspect externally before further action. No database migration or operation-history deletion is needed.
+
+## Client sequence and verification
+
+1. Discover the eight runtime tools with all writes disabled and capture structural schemas/version. Existing tokens with `mcp:read` can preview writes; live new Docs writes require `mcp:write:docs`. Google authorization still uses the existing Docs scope; no new Drive scope is requested.
+2. Prepare and approve the exact weekly title and canonical validated plain text. Persist logical-week creation intent and key before dispatch. Configure only the exact allowed title and required gates.
+3. Create the empty Doc once; persist its confirmed ID. If creation is unknown, stop. For a confirmed same-key replay, reuse the saved ID.
+4. Read its selected body/tab/revision. Prepare the reviewed revision, target, exact text and a separate replacement key. Save replacement intent, dispatch once and record outcome. Do not silently update an already-published week.
+5. After confirmed replacement, read again and compare paragraph text against the intended content plus Google's mandatory terminal newline. A write result alone is not body verification. Record publication confirmation and readback verification separately; failed readback does not authorize another write.
+6. Inspect one-page layout and intended recipients' access manually. There is no formatting, PDF/page-count or Drive-permission inspection tool in this release. Never make the Doc public automatically. Full automatic delivery and Gmail sending of a recorded draft remain unresolved requirements, not acceptance granted by these tools.
+
+## Railway rollout
+
+Keep `DRY_RUN=true`, `DOCS_CREATE_ENABLED=false`, `DOCS_REPLACE_ENABLED=false`, legacy write gates off and provisioning disabled during deployment. Preserve the `/data` volume, encrypted credential path and SQLite history; use one replica. Update code only after reviewing the candidate. Re-run authenticated discovery and forced previews, Google authorization validation and persistence checks before any exact-action live pilot. Provisioning refuses either new write gate enabled, even with global dry run on.
+
+The standalone remote verifier now requires eight tools; an older deployed five-tool server fails this release's capability check. Local tests cover actual stdio and authenticated HTTP discovery, per-tool scope routing and mocked Google endpoints. They provide engineering evidence, not a production write/readback demonstration. A rollback to v0.1.0 keeps compatible schema-1 operation history but removes the new tools; pause new publication actions and retain the saved week-to-Doc references. Reinstating code does not undo external creations or edits.

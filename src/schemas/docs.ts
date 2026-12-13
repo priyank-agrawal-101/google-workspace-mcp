@@ -13,3 +13,16 @@ export const appendSchema = z.object({ ...documentFields,
   idempotency_key: z.string().trim().min(1).max(200).optional(),
 }).strict();
 export type AppendInput = z.infer<typeof appendSchema>;
+
+const operationKey = z.string().trim().min(1).max(200);
+export const createSchema = z.object({
+  title: z.string().trim().min(1).max(200).refine(value => Array.from(value).every(char => char.codePointAt(0)! >= 32)),
+  dry_run: z.boolean().optional(), confirm_create: z.boolean().optional(),
+  idempotency_key: operationKey,
+}).strict();
+export const replaceSchema = z.object({ ...documentFields,
+  text: z.string().min(1).max(100000),
+  required_revision_id: z.string().min(1).max(200),
+  dry_run: z.boolean().optional(), confirm_replace: z.boolean().optional(),
+  idempotency_key: operationKey,
+}).strict();

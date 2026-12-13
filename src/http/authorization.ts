@@ -62,8 +62,8 @@ export class JwtVerifier implements AccessVerifier {
 
 export function requiredScope(tool: ToolName, args: unknown, globalDryRun: boolean) {
   const preview = globalDryRun || (!!args && typeof args === 'object' && 'dry_run' in args && args.dry_run === true);
-  if (tool === 'google_auth_status' || tool === 'google_docs_get_document_info' || preview) return 'mcp:read';
-  return tool === 'google_docs_append_text' ? 'mcp:write:docs' : 'mcp:write:gmail';
+  if (tool === 'google_auth_status' || tool === 'google_docs_get_document_info' || tool === 'google_docs_read_document' || preview) return 'mcp:read';
+  return tool.startsWith('google_docs_') ? 'mcp:write:docs' : 'mcp:write:gmail';
 }
 
 export class WindowLimiter {
