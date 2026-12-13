@@ -101,7 +101,7 @@ export class GoogleWorkspace implements WorkspaceApi {
   }
   async readDocument(session: AuthSession, id: string, tabId?: string): Promise<DocumentContent> {
     const data = await safeRead(async remaining => (await this.docs.documents.get({ documentId: id,
-      includeTabsContent: true, fields: 'documentId,title,revisionId,body,tabs' }, this.options(session, remaining))).data, this.config.requestTimeoutMs);
+      includeTabsContent: true }, this.options(session, remaining))).data, this.config.requestTimeoutMs);
     return mapContent(data, id, this.config.maxAppendCharacters, tabId);
   }
   async replaceText(session: AuthSession, info: DocumentContent, text: string, revision: string) {

@@ -85,7 +85,7 @@ describe('weekly document Google endpoints', () => {
     await expect(new GoogleWorkspace(config).createDocument(session, 'Pulse')).rejects.toMatchObject({ code: 'OUTCOME_UNKNOWN' });
   });
   it('reads body and revision for the selected tab, not recipient access', async () => {
-    nock('https://docs.googleapis.com').get('/v1/documents/ID').query({ includeTabsContent: 'true', fields: 'documentId,title,revisionId,body,tabs' })
+    nock('https://docs.googleapis.com').get('/v1/documents/ID').query({ includeTabsContent: 'true' })
       .reply(200, { documentId: 'ID', revisionId: 'rev', tabs: [{ tabProperties: { tabId: 't' }, documentTab: {
         body: { content: [{ paragraph: { elements: [{ textRun: { content: 'Pulse\n' } }] }, endIndex: 7 }] },
       } }] });
