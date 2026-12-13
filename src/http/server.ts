@@ -7,6 +7,7 @@ import { toNodeHandler, toWebRequest, hostHeaderValidation } from '@modelcontext
 import { Application, type Dependencies, type ToolName } from '../app.js';
 import type { Config } from '../config.js';
 import { createServer } from '../server.js';
+import { createVisitorMcp } from '../m3-report-email.js';
 import { EncryptedCredentialStore } from '../auth/encrypted-credential-store.js';
 import { GoogleAuth } from '../auth/oauth.js';
 import { Operations } from '../persistence/operations.js';
@@ -46,6 +47,7 @@ export async function startHttpServer(config: Config, deps: HttpDependencies = {
     repository.close();
   };
   await ready();
+  const visitor = createVisitorMcp(config, process.env, {auth: deps.auth, api: deps.api});
   const handler = createMcpHandler(ctx => {
     const principal = ctx.authInfo;
     return createServer({ call: async (tool: ToolName, args: unknown) => {
@@ -83,6 +85,12 @@ export async function startHttpServer(config: Config, deps: HttpDependencies = {
       if (settings.authMode === 'bearer') { json(res, 404, { status: 'not_found' }); return; }
       json(res, 200, { resource: settings.publicUrl, authorization_servers: [settings.issuer],
         scopes_supported: scopes, bearer_methods_supported: ['header'], resource_name: 'Google Workspace MCP' }); return;
+    }
+    if (path === '/m3/mcp' && visitor) {
+      if (replacing) throw new HttpError(409, 'BUSY', 'Credentials are being replaced.');
+      activeTools++;
+      try { await visitor.handle(req, res); } finally { activeTools--; }
+      return;
     }
     if (path !== '/mcp' && path !== '/admin/credentials') { json(res, 404, { status: 'not_found' }); return; }
     if (req.method === 'OPTIONS' && path === '/mcp') {
@@ -135,6 +143,7 @@ export async function startHttpServer(config: Config, deps: HttpDependencies = {
     while ((activeTools > 0 || replacing) && Date.now() < deadline) await new Promise(r => setTimeout(r, 20));
     const drained = activeTools === 0 && !replacing;
     await handler.close(); server.closeAllConnections(); await closed;
+    if (drained) await visitor?.close();
     if (drained) app.close();
     else log({ category: 'SHUTDOWN_OUTCOME_UNCERTAIN' });
     return drained;
