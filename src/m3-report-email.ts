@@ -7,7 +7,7 @@ import { z } from 'zod';
 import { McpServer, createMcpHandler } from '@modelcontextprotocol/server';
 import { toNodeHandler } from '@modelcontextprotocol/node';
 import type { Config } from './config.js';
-import { GoogleAuth, type AuthProvider } from './auth/oauth.js';
+import { GoogleAuth, type AuthProvider, type AuthSession } from './auth/oauth.js';
 import { createCredentialStore } from './auth/store-factory.js';
 import { GoogleWorkspace, type WorkspaceApi } from './google/workspace.js';
 import { prepareEmail, composeEmail } from './preparation/email.js';
@@ -70,10 +70,24 @@ export class VisitorEmail {
     const row = this.db.prepare('SELECT * FROM visitor_deliveries WHERE key=?').get(key) as Row | undefined;
     return row ? this.receipt(row) : { operation_state: 'not_found' };
   }
+  private async assertSender(session: AuthSession): Promise<void> {
+    let email = session.email;
+    if (!email) {
+      // Gmail compose already permits this bounded profile read; no new OAuth scope.
+      const result = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/profile?fields=emailAddress', {
+        headers: {Authorization: 'Bearer ' + session.accessToken}, redirect: 'error',
+        signal: AbortSignal.timeout(this.config.requestTimeoutMs),
+      });
+      if (!result.ok) throw new Error('Cannot verify the connected Gmail identity.');
+      const profile = await result.json() as {emailAddress?: string};
+      email = profile.emailAddress;
+    }
+    if (email?.toLowerCase() !== this.env.M3_VISITOR_SENDER_EMAIL?.toLowerCase())
+      throw new Error('Connected sender does not match the configured owner.');
+  }
   async ready(): Promise<Record<string, unknown>> {
     const session = await this.auth.authorize('gmail_send_email');
-    if (session.email?.toLowerCase() !== this.env.M3_VISITOR_SENDER_EMAIL?.toLowerCase())
-      throw new Error('Connected sender does not match the configured owner.');
+    await this.assertSender(session);
     this.db.prepare('SELECT version FROM visitor_meta').get();
     return { ready: true };
   }
@@ -92,8 +106,7 @@ export class VisitorEmail {
     }
     // Refresh credentials and compose before committing any provider-dispatch reservation.
     const session = await this.auth.authorize('gmail_send_email');
-    if (session.email?.toLowerCase() !== this.env.M3_VISITOR_SENDER_EMAIL?.toLowerCase())
-      throw new Error('Connected sender does not match the configured owner.');
+    await this.assertSender(session);
     const email = prepareEmail({to: [recipient], subject: `Groww Weekly Review Pulse | ${args.week}`,
       body: `${args.markdown}\n\nView this report: ${this.env.M3_VISITOR_PUBLIC_ORIGIN}/reports/${args.week}`},
       { ...this.config, maxRecipients: 1 });

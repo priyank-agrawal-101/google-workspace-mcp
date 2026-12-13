@@ -9,7 +9,7 @@ import { loadConfig } from '../../src/config.js';
 import { VisitorEmail, initializeVisitorStore, indiaDay, createVisitorMcp } from '../../src/m3-report-email.js';
 
 const cleanup: (() => void)[] = [];
-afterEach(() => { cleanup.splice(0).reverse().forEach(fn => fn()); vi.unstubAllEnvs(); });
+afterEach(() => { cleanup.splice(0).reverse().forEach(fn => fn()); vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
 function setup() {
   const root = mkdtempSync(join(tmpdir(), 'm3-visitor-'));
   cleanup.push(() => rmSync(root, {recursive: true, force: true}));
@@ -116,4 +116,15 @@ it('isolates its HTTP token and MCP tools from the owner endpoint', async () => 
     expect(api.sendEmail).toHaveBeenCalledTimes(1);
     expect((await client.callTool({name:'report_email_status',arguments:{operation_key:request.operation_key}})).structuredContent).toMatchObject({operation_state:'succeeded'});
   } finally {await client.close();await handle.close();}
+});
+
+it('verifies Gmail profile identity when token information omits email', async () => {
+  const {lane,auth}=setup();
+  auth.authorize.mockResolvedValue({namespace:'account',accessToken:'not-real',scopes:[],email:''});
+  const profile=vi.fn<typeof fetch>(async () => new Response(JSON.stringify({emailAddress:'owner@example.com'}),{headers:{'Content-Type':'application/json'}}));
+  vi.stubGlobal('fetch',profile);
+  expect(await lane.ready()).toEqual({ready:true});
+  expect(profile.mock.calls[0]?.[0]).toBe('https://gmail.googleapis.com/gmail/v1/users/me/profile?fields=emailAddress');
+  profile.mockResolvedValueOnce(new Response(JSON.stringify({emailAddress:'other@example.com'})));
+  await expect(lane.ready()).rejects.toThrow('sender');
 });
