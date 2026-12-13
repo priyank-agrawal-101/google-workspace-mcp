@@ -19,7 +19,7 @@ function setup(overrides = {}, path = ':memory:', namespace = 'account') {
   const api = { createDocument: vi.fn(async () => ({ status: 'created', document_id: 'ID' })),
     readDocument: vi.fn(async () => content), replaceText: vi.fn(async () => ({ status: 'replaced', document_id: 'ID' })),
     getDocument: vi.fn(async () => content), appendText: vi.fn(async () => ({})),
-    createDraft: vi.fn(async () => ({})), sendEmail: vi.fn(async () => ({})) };
+    sendDraft: vi.fn(async () => ({status:'sent',message_id:'message-1',draft_id:'draft-1',sent_saved_draft:true})), createDraft: vi.fn(async () => ({})), sendEmail: vi.fn(async () => ({})) };
   const config = loadConfig({ DRY_RUN: 'false', DOCS_CREATE_ENABLED: 'true', DOCS_REPLACE_ENABLED: 'true',
     DOCS_ALLOWED_DOCUMENT_TITLES: 'Groww 2026-W48', DOCS_ALLOWED_DOCUMENT_IDS: 'ID', LOG_LEVEL: 'silent' });
   const app = new Application({ ...config, ...overrides }, { api, auth, operations: () => operations });

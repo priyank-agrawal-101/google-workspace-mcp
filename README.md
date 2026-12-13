@@ -1,12 +1,14 @@
 # Google Workspace MCP
 
-A local TypeScript MCP server for learning and using Google Workspace actions from an MCP-compatible host. It exposes eight tools with the same contracts across clients:
+A local TypeScript MCP server for learning and using Google Workspace actions from an MCP-compatible host. It exposes ten tools with the same contracts across clients:
 
 | Tool | Behavior |
 |---|---|
 | `google_auth_status` | Validated account/scope status and local safety settings; never credentials. |
 | `gmail_create_draft` | Preview or create a Gmail draft without delivering it. |
 | `gmail_send_email` | Preview or explicitly approved email delivery. |
+| `gmail_send_draft` | Send a recorded draft ID with exact approved content and durable duplicate protection. |
+| `gmail_get_operation_status` | Read account-scoped draft/create/send operation state and confirmed references. |
 | `google_docs_get_document_info` | Document title, URL, revision and tab metadata; no body. |
 | `google_docs_append_text` | Preview or explicitly approved append to an existing document. |
 | `google_docs_create_document` | Preview or create an empty Doc with an exact allowed title and stable key. |
@@ -16,6 +18,8 @@ A local TypeScript MCP server for learning and using Google Workspace actions fr
 The model's host connects to this server. The server does not call a model or need model-provider API keys. It supports local MCP `stdio` and authenticated Streamable HTTP for Railway. REST, attachments and formatting remain deferred.
 
 See [weekly publication](docs/weekly-publication.md) for v0.2.0 contracts, rollout and remaining manual verification.
+
+See [saved drafts](docs/saved-drafts.md) for the essential send/status contracts and recovery limits.
 
 ## Quick offline start
 
@@ -30,7 +34,7 @@ npm run build
 npm run demo
 ```
 
-The demo launches a real MCP subprocess, discovers eight tools and calls email/draft/append previews. It needs no Google setup and forces `DRY_RUN=true`. Normal tests use mocks, temporary SQLite databases and local callback sockets; they never contact Google. Restricted execution environments need permission to bind loopback sockets for OAuth callback tests.
+The demo launches a real MCP subprocess, discovers ten tools and calls email/draft/append previews. It needs no Google setup and forces `DRY_RUN=true`. Normal tests use mocks, temporary SQLite databases and local callback sockets; they never contact Google. Restricted execution environments need permission to bind loopback sockets for OAuth callback tests.
 
 For a fresh checkout, copy `.env.example` to `.env` and set only what you need. Keep your OAuth configuration and real test recipients local. Do not commit `.env` or Google credentials.
 
@@ -165,7 +169,7 @@ For our first single-backend deployment, use `MCP_AUTH_MODE=bearer`. Auth0 is no
 3. Keep `MCP_BEARER_SCOPES=mcp:read` initially. Add `mcp:write:docs` or `mcp:write:gmail` only when the trusted backend needs that capability. The separate admin token has only credential-provisioning permission and cannot call MCP tools.
 4. Mount a persistent volume at `/data`, use one replica and set the runtime variables. Keep `DRY_RUN=true` and draft/send/append gates false. Generate a random 32-byte base64 encryption key using a trusted secret tool; store it in Railway variables, not Git or chat.
 5. Use `RAILWAY_RUN_UID=0` for the container entrypoint to initialize the root-owned volume; it then drops to the `node` user before starting the application. `/readyz` is the healthcheck, and the server uses Railway's injected `PORT`.
-6. Run `npm run verify:remote` locally with `MCP_REMOTE_URL` and `MCP_BEARER_TOKEN` in a private environment file. It checks unauthorized denial, eight-tool discovery and an offline preview without sending email. OAuth mode alternatively accepts a short-lived `MCP_ACCESS_TOKEN`.
+6. Run `npm run verify:remote` locally with `MCP_REMOTE_URL` and `MCP_BEARER_TOKEN` in a private environment file. It checks unauthorized denial, ten-tool discovery and an offline preview without sending email. OAuth mode alternatively accepts a short-lived `MCP_ACCESS_TOKEN`.
 7. Temporarily enable `CREDENTIAL_PROVISIONING_ENABLED=true` on Railway with all write gates off. Run the provisioning command below, disable provisioning, then reconnect.
 8. Set `VERIFY_GOOGLE_AUTH=true` for an optional protected account-status check. Enable live capabilities only for separately approved exact targets/content.
 

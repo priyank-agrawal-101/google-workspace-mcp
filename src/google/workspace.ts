@@ -15,6 +15,7 @@ export interface WorkspaceApi {
   readDocument(session: AuthSession, id: string, tabId?: string): Promise<DocumentContent>;
   replaceText(session: AuthSession, info: DocumentContent, text: string, revision: string): Promise<Record<string, unknown>>;
   getDocument(session: AuthSession, id: string, tabId?: string): Promise<DocumentInfo>;
+  sendDraft(session: AuthSession, draftId: string, raw: string): Promise<Record<string, unknown>>;
   createDraft(session: AuthSession, raw: string): Promise<Record<string, unknown>>;
   sendEmail(session: AuthSession, raw: string): Promise<Record<string, unknown>>;
   appendText(session: AuthSession, info: DocumentInfo, text: string, tabId?: string): Promise<Record<string, unknown>>;
@@ -117,6 +118,14 @@ export class GoogleWorkspace implements WorkspaceApi {
       const { data } = await this.gmail.users.drafts.create({ userId: 'me', requestBody: { message: { raw } } }, this.options(session));
       if (!data.id) throw new AppError('OUTCOME_UNKNOWN', 'Gmail did not return a draft ID. Inspect Drafts before retrying.');
       return { status: 'draft_created', draft_id: data.id, ...(data.message?.id ? { message_id: data.message.id } : {}), message: 'Gmail draft created; email was not sent.' };
+    } catch (e) { throw googleError(e, true); }
+  }
+  async sendDraft(session: AuthSession, draftId: string, raw: string) {
+    try {
+      const { data } = await this.gmail.users.drafts.send({ userId: 'me', requestBody: { id: draftId, message: { raw } } }, this.options(session));
+      if (!data.id || !/^[A-Za-z0-9_-]+$/.test(data.id)) throw new AppError('OUTCOME_UNKNOWN', 'Gmail did not return a valid sent message ID. Check the operation status before further action.');
+      return { status: 'sent', draft_id: draftId, message_id: data.id,
+        ...(data.threadId ? { thread_id: data.threadId } : {}), sent_saved_draft: true };
     } catch (e) { throw googleError(e, true); }
   }
   async sendEmail(session: AuthSession, raw: string) {

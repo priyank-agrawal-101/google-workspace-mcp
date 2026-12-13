@@ -1,14 +1,14 @@
 import { McpServer, type CallToolResult } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import type { Application } from './app.js';
-import { draftSchema, sendSchema } from './schemas/email.js';
+import { draftSchema, sendSchema, sendDraftSchema, operationStatusSchema } from './schemas/email.js';
 import { infoSchema, appendSchema, createSchema, replaceSchema } from './schemas/docs.js';
 
 export function mcpResult(value: Record<string, unknown>): CallToolResult {
   return { content: [{ type: 'text', text: JSON.stringify(value) }], structuredContent: value, ...(value.status === 'error' ? { isError: true } : {}) };
 }
 export function createServer(app: Pick<Application, 'call'>): McpServer {
-  const server = new McpServer({ name: 'google-workspace-mcp', version: '0.2.0' }, { capabilities: { tools: {} } });
+  const server = new McpServer({ name: 'google-workspace-mcp', version: '0.3.0' }, { capabilities: { tools: {} } });
   server.registerTool('google_auth_status', { description: 'Check connection, granted/missing Google scopes, and local safety settings. Never returns credentials. Example input: {}.',
     inputSchema: z.object({}).strict(), annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true } },
   async () => mcpResult(await app.call('google_auth_status', {})));
@@ -36,5 +36,13 @@ export function createServer(app: Pick<Application, 'call'>): McpServer {
     description: 'DESTRUCTIVELY REPLACE the selected tab plain paragraph body, preserving the mandatory final newline. Requires current required_revision_id, exact target/content approval, confirm_replace, DOCS_REPLACE_ENABLED and stable idempotency_key. No automatic retries. Layout/access require manual verification.',
     inputSchema: replaceSchema, annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
   }, async args => mcpResult(await app.call('google_docs_replace_text', args)));
+  server.registerTool('gmail_send_draft', {
+    description: 'Send a CONFIRMED server-created Gmail draft ID using the EXACT approved recipients, subject and body. This replaces any draft edits with that approved MIME content in the drafts.send request. Requires Gmail compose scope, EMAIL_SEND_ENABLED, recipient allowlists, confirm_send after approval and stable key. Never retries; a new key cannot bypass this draft reservation.',
+    inputSchema: sendDraftSchema, annotations: {readOnlyHint:false,destructiveHint:true,idempotentHint:true,openWorldHint:true},
+  }, async args => mcpResult(await app.call('gmail_send_draft', args)));
+  server.registerTool('gmail_get_operation_status', {
+    description: 'Read account-scoped durable status for a draft-create or saved-draft-send key. Returns states and confirmed references, not email content. not_found is not proof of failure, and uncertain requires reconciliation. Does not search Gmail or prove receipt.',
+    inputSchema: operationStatusSchema, annotations: {readOnlyHint:true,destructiveHint:false,idempotentHint:true,openWorldHint:false},
+  }, async args => mcpResult(await app.call('gmail_get_operation_status', args)));
   return server;
 }

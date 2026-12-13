@@ -76,7 +76,7 @@ export class GoogleAuth implements AuthProvider {
         ...(session.email ? { account_email: session.email } : {}), granted_scopes: session.scopes,
         missing_scopes: requestedScopes(this.config).filter(x => !session.scopes.includes(x)),
         capabilities: { gmail_create_draft: supportsTool(session.scopes, 'gmail_create_draft'),
-          gmail_send_email: supportsTool(session.scopes, 'gmail_send_email'), google_docs: supportsTool(session.scopes, 'google_docs_get_document_info') } };
+          gmail_send_email: supportsTool(session.scopes, 'gmail_send_email'), gmail_send_draft: supportsTool(session.scopes, 'gmail_send_draft'), google_docs: supportsTool(session.scopes, 'google_docs_get_document_info') } };
     } catch (e) {
       const err = e instanceof AppError ? e : new AppError('AUTH_REQUIRED', 'Check Google setup.');
       return { status: 'ok', connected: false, validation: ['AUTH_REQUIRED', 'AUTH_EXPIRED'].includes(err.code) ? 'not_connected' : 'unavailable',

@@ -32,7 +32,7 @@ async function setup(env: Record<string, string> = {}) {
   const api = { createDocument: vi.fn(async () => ({ status: 'created', document_id: 'ID' })),
     readDocument: vi.fn(async () => ({ document_id: 'ID', document_title: 'Test', document_url: 'url', tabs: [], revision_id: 'rev', text: 'old\n', end_index: 4, replaceable: true })),
     replaceText: vi.fn(async () => ({ status: 'replaced' })), sendEmail: vi.fn(async () => ({ status: 'sent', message_id: 'fake-message' })),
-    createDraft: vi.fn(async () => ({ status: 'draft_created', draft_id: 'fake-draft' })),
+    sendDraft: vi.fn(async () => ({status:'sent',message_id:'message-1',draft_id:'draft-1',sent_saved_draft:true})), createDraft: vi.fn(async () => ({ status: 'draft_created', draft_id: 'fake-draft' })),
     getDocument: vi.fn(async () => ({ document_id: 'ID', document_title: 'Test', document_url: 'url', tabs: [] })),
     appendText: vi.fn(async () => ({ status: 'appended' })) };
   let logs = '';
@@ -71,12 +71,12 @@ describe('authenticated HTTP with no real Google calls', () => {
   });
   it('discovers all tools and permits read-scope previews without Google access', async () => {
     const { connect, auth, api } = await setup();
-    const client = await connect(); expect((await client.listTools()).tools).toHaveLength(8);
+    const client = await connect(); expect((await client.listTools()).tools).toHaveLength(10);
     const result = await client.callTool({ name: 'gmail_send_email', arguments: { to: ['test@example.com'], subject: 'Test', body: 'PRIVATE BODY', dry_run: true } });
     expect(result.structuredContent).toMatchObject({ status: 'dry_run' });
     expect(auth.authorize).not.toHaveBeenCalled(); expect(api.sendEmail).not.toHaveBeenCalled();
     await client.close();
-    const another = await connect(); expect((await another.listTools()).tools).toHaveLength(8);
+    const another = await connect(); expect((await another.listTools()).tools).toHaveLength(10);
   });
   it('requires write scope and preserves confirmation, idempotency and current policies', async () => {
     const { connect, api } = await setup({ DRY_RUN: 'false', EMAIL_SEND_ENABLED: 'true', EMAIL_ALLOWED_RECIPIENT_ADDRESSES: 'test@example.com' });
@@ -151,7 +151,7 @@ describe('authenticated HTTP with no real Google calls', () => {
     const client = new Client({ name: 'sse-test', version: '1.0.0' }); cleanup.push(() => client.close());
     await client.connect(new StreamableHTTPClientTransport(new URL(url + '/mcp'), { requestInit: { headers: { Authorization: `Bearer ${bearer}` } },
       fetch: async (input, init) => { const response = await fetch(input, init); types.push(response.headers.get('content-type') ?? ''); return response; } }));
-    expect((await client.listTools()).tools).toHaveLength(8);
+    expect((await client.listTools()).tools).toHaveLength(10);
     await client.callTool({ name: 'gmail_send_email', arguments: { to: ['test@example.com'], subject: 'Test', body: 'PRIVATE_STREAM_BODY', dry_run: true } });
     expect(types.some(x => x.startsWith('text/event-stream'))).toBe(true);
     expect(logs()).not.toContain(bearer); expect(logs()).not.toContain('PRIVATE_STREAM_BODY');

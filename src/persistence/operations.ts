@@ -31,7 +31,7 @@ export class Operations {
       this.db.pragma('journal_mode = WAL');
     }
     const version = this.db.pragma('user_version', { simple: true });
-    if (version !== 0 && version !== 1) { this.db.close(); throw new AppError('INTERNAL_ERROR', 'Unsupported operational database version.'); }
+    if (version !== 0 && version !== 1 && version !== 2) { this.db.close(); throw new AppError('INTERNAL_ERROR', 'Unsupported operational database version.'); }
     this.db.exec(`
       CREATE TABLE IF NOT EXISTS operations (
         id TEXT PRIMARY KEY, namespace TEXT NOT NULL, tool TEXT NOT NULL, caller_key TEXT,
@@ -44,7 +44,12 @@ export class Operations {
         reserved_at INTEGER NOT NULL, status TEXT NOT NULL
       );
       CREATE INDEX IF NOT EXISTS send_window ON send_reservations(namespace, reserved_at);
-      PRAGMA user_version = 1;
+      CREATE TABLE IF NOT EXISTS draft_sends (
+        namespace TEXT NOT NULL, draft_id TEXT NOT NULL,
+        operation_id TEXT NOT NULL REFERENCES operations(id), hash TEXT NOT NULL,
+        PRIMARY KEY(namespace, draft_id)
+      );
+      PRAGMA user_version = 2;
     `);
   }
   createdDocument(namespace: string, id: string): boolean {
@@ -53,7 +58,7 @@ export class Operations {
   }
   close() { this.db.close(); }
   private transaction<T>(fn: () => T): T { return this.db.transaction(fn).immediate(); }
-  claim(namespace: string, tool: WriteTool, key: string | undefined, hash: string): Claim {
+  claim(namespace: string, tool: WriteTool, key: string | undefined, hash: string, draftId?: string): Claim {
     return this.transaction(() => {
       const now = this.clock();
       const row = key ? this.db.prepare('SELECT * FROM operations WHERE namespace=? AND tool=? AND caller_key=?').get(namespace, tool, key) as Row | undefined : undefined;
@@ -72,11 +77,35 @@ export class Operations {
         this.db.prepare('UPDATE operations SET owner=?, lease_until=?, updated_at=? WHERE id=? AND state=?').run(this.owner, now + this.leaseMs, now, row.id, 'claimed');
         return { id: row.id };
       }
+      if (draftId) {
+        const resource = this.db.prepare('SELECT operation_id,hash FROM draft_sends WHERE namespace=? AND draft_id=?').get(namespace, draftId) as { operation_id: string; hash: string } | undefined;
+        if (resource) {
+          if (resource.hash !== hash) throw new AppError('CONFLICT', 'This draft was already reserved for different approved content.');
+          const previous = this.db.prepare('SELECT * FROM operations WHERE id=?').get(resource.operation_id) as Row;
+          if (previous.state === 'succeeded') return { id: previous.id, replay: JSON.parse(previous.result!) as Record<string, unknown> };
+          if (previous.state === 'dispatching' || previous.state === 'uncertain') throw unknownOutcome();
+          throw new AppError('CONFLICT', 'This draft already has a recorded operation. Inspect its status; a new key cannot bypass it.');
+        }
+      }
       const id = randomUUID();
       this.db.prepare('INSERT INTO operations (id,namespace,tool,caller_key,hash,state,owner,lease_until,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)')
         .run(id, namespace, tool, key ?? null, hash, 'claimed', this.owner, now + this.leaseMs, now, now);
+      if (draftId) this.db.prepare('INSERT INTO draft_sends VALUES (?,?,?,?)').run(namespace, draftId, id, hash);
       return { id };
     });
+  }
+  draftHash(namespace: string, draftId: string): string | undefined {
+    const row = this.db.prepare(`SELECT hash FROM operations WHERE namespace=? AND tool='gmail_create_draft'
+      AND state='succeeded' AND json_extract(result,'$.draft_id')=?`).get(namespace, draftId) as {hash: string} | undefined;
+    return row?.hash;
+  }
+  operationStatus(namespace: string, tool: string, key: string): Record<string, unknown> {
+    const row = this.db.prepare('SELECT * FROM operations WHERE namespace=? AND tool=? AND caller_key=?').get(namespace, tool, key) as Row | undefined;
+    if (!row) return { status: 'ok', operation_state: 'not_found' };
+    const result = row.result ? JSON.parse(row.result) as Record<string, unknown> : {};
+    const references = Object.fromEntries(['draft_id','message_id','thread_id','sent_saved_draft'].filter(name => name in result).map(name => [name,result[name]]));
+    return { status: 'ok', operation_state: row.state, payload_hash: row.hash,
+      ...(row.error_code ? {error_code: row.error_code} : {}), ...references };
   }
   dispatch(id: string, maxSends: number, sending: boolean) {
     this.transaction(() => {

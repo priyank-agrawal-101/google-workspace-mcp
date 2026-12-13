@@ -6,15 +6,15 @@ import type { WriteTool } from './write-policy.js';
 export class WriteCoordinator {
   constructor(private readonly repository: () => Operations, private readonly maxSends: number) {}
   async execute(options: { namespace: string; tool: WriteTool; key?: string; payload: unknown;
-    prepare?: () => Promise<void>; write: () => Promise<Record<string, unknown>> }): Promise<Record<string, unknown>> {
+    draftId?: string; prepare?: () => Promise<void>; write: () => Promise<Record<string, unknown>> }): Promise<Record<string, unknown>> {
     let operations: Operations;
     try { operations = this.repository(); } catch { throw new AppError('INTERNAL_ERROR', 'Cannot open protected operational storage. No Google write was attempted.'); }
-    const claim = operations.claim(options.namespace, options.tool, options.key, payloadHash(options.payload));
+    const claim = operations.claim(options.namespace, options.tool, options.key, payloadHash(options.payload), options.draftId);
     if (claim.replay) return { ...claim.replay, idempotency_replayed: true };
     let dispatched = false;
     try {
       await options.prepare?.();
-      operations.dispatch(claim.id, this.maxSends, options.tool === 'gmail_send_email');
+      operations.dispatch(claim.id, this.maxSends, options.tool === 'gmail_send_email' || options.tool === 'gmail_send_draft');
       dispatched = true;
       const result = await options.write();
       // From this point, a local persistence failure must not become a definitive failure.

@@ -5,13 +5,13 @@ import { GoogleAuth, type AuthProvider } from './auth/oauth.js';
 import { createCredentialStore } from './auth/store-factory.js';
 import { GoogleWorkspace, type WorkspaceApi, type DocumentInfo, type DocumentContent } from './google/workspace.js';
 import { googleError } from './google/errors.js';
-import { draftSchema, sendSchema } from './schemas/email.js';
+import { draftSchema, sendSchema, sendDraftSchema, operationStatusSchema } from './schemas/email.js';
 import { appendSchema, infoSchema, createSchema, replaceSchema } from './schemas/docs.js';
 import { prepareEmail, composeEmail } from './preparation/email.js';
 import { prepareAppend, normalizeDocumentId, documentUrl } from './preparation/document.js';
 import { checkDocument, checkRecipients, diagnostics, gate, type WriteTool, type ReadDocumentTool } from './policy/write-policy.js';
 import { WriteCoordinator } from './policy/write-coordinator.js';
-import { Operations } from './persistence/operations.js';
+import { payloadHash, Operations } from './persistence/operations.js';
 import { createLogger, type LogEvent } from './logger.js';
 
 export type ToolName = WriteTool | 'google_auth_status' | ReadDocumentTool;
@@ -49,6 +49,27 @@ export class Application {
   }
   private async run(tool: ToolName, input: unknown): Promise<Record<string, unknown>> {
     if (tool === 'google_auth_status') return this.auth.status();
+    if (tool === 'gmail_get_operation_status') {
+      const args = operationStatusSchema.parse(input);
+      const session = await this.auth.authorize(tool);
+      return this.operations().operationStatus(session.namespace, args.tool, args.idempotency_key);
+    }
+    if (tool === 'gmail_send_draft') {
+      const args = sendDraftSchema.parse(input);
+      const email = prepareEmail(args, this.config);
+      const checks = [() => gate(this.config, tool, args.confirm_send), () => checkRecipients(this.config, email)];
+      if (this.config.dryRun || args.dry_run) return { status: 'dry_run', draft_id: args.draft_id,
+        target_access_checked: false, recorded_draft_checked: false, policy_diagnostics: diagnostics(checks) };
+      checks.forEach(check => check());
+      const session = await this.auth.authorize(tool);
+      if (this.operations().draftHash(session.namespace, args.draft_id) !== payloadHash(email))
+        throw new AppError('POLICY_DENIED', 'Draft must be a confirmed server creation in this account with the same approved recipients, subject and body.');
+      const raw = await composeEmail(email);
+      return this.writes.execute({ namespace: session.namespace, tool, key: args.idempotency_key,
+        draftId: args.draft_id, payload: { draft_id: args.draft_id, email },
+        write: () => this.api.sendDraft(session, args.draft_id, raw),
+      });
+    }
     if (tool === 'google_docs_get_document_info') {
       const args = infoSchema.parse(input);
       const id = normalizeDocumentId(args.document_id);

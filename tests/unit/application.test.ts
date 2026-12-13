@@ -14,7 +14,7 @@ const api = {
   createDocument: vi.fn(async () => ({ status: 'created', document_id: 'ID' })),
   readDocument: vi.fn(async () => ({ document_id: 'ID', document_title: 'Test', document_url: 'url', tabs: [], revision_id: 'rev-1', text: 'old\n', end_index: 4, replaceable: true })),
   replaceText: vi.fn(async () => ({ status: 'replaced', document_id: 'ID' })),
-  createDraft: vi.fn(async () => ({ status: 'draft_created', draft_id: 'draft-1' })),
+  sendDraft: vi.fn(async () => ({status:'sent',message_id:'message-1',draft_id:'draft-1',sent_saved_draft:true})), createDraft: vi.fn(async () => ({ status: 'draft_created', draft_id: 'draft-1' })),
   sendEmail: vi.fn(async () => ({ status: 'sent', message_id: 'message-1' })),
   getDocument: vi.fn(async () => ({ document_id: 'ID', document_title: 'Test', document_url: 'https://docs.google.com/document/d/ID/edit', tabs: [], revision_id: 'rev-1' })),
   appendText: vi.fn(async (_session: unknown, _info: unknown, text: string) => ({ status: 'appended', document_id: 'ID', characters_added: Array.from(text).length })),
@@ -26,7 +26,7 @@ describe('offline and live policies', () => {
   it('offline calls do not touch credentials, Google, or persistence', async () => {
     const mustNotCall = () => { throw new Error('offline side effect'); };
     const offline = new Application(loadConfig({ LOG_LEVEL: 'silent' }), { auth: { authorize: mustNotCall, status: mustNotCall }, operations: mustNotCall, api: {
-      createDocument: mustNotCall, readDocument: mustNotCall, replaceText: mustNotCall, sendEmail: mustNotCall, createDraft: mustNotCall, getDocument: mustNotCall, appendText: mustNotCall } });
+      createDocument: mustNotCall, readDocument: mustNotCall, replaceText: mustNotCall, sendEmail: mustNotCall, sendDraft: mustNotCall, createDraft: mustNotCall, getDocument: mustNotCall, appendText: mustNotCall } });
     for (const tool of ['gmail_create_draft', 'gmail_send_email'] as const) {
       const result = await offline.call(tool, { to: ['test@example.com'], subject: 'hello', body: 'hi', dry_run: false });
       expect(result.status).toBe('dry_run'); expect(result.target_access_checked).toBe(false);
